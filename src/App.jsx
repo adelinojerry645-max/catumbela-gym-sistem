@@ -16707,7 +16707,13 @@ export default function CatumbelaGymApp() {
 
   const [comprasMembros, setComprasMembros] = usePersistente("comprasMembros", [], setStatusSync); // histórico de compras por membro (POS)
   const [vendasProdutos, setVendasProdutos] = usePersistente("vendasProdutos", [], setStatusSync); // histórico de vendas por produto (todas as vendas POS)
-  const [auditLog, setAuditLog, adicionarAuditoriaSegura, definirAuditoriaSemGravar] = usePersistente("auditLog", [], setStatusSync);
+  const [auditLog, setAuditLog, adicionarAuditoriaBruta, definirAuditoriaSemGravar] = usePersistente("auditLog", [], setStatusSync);
+  // A auditoria só guarda o que importa ao chefe (eliminações, anulações, ajustes).
+  // Tudo o resto (entradas/saídas, "entrou no sistema", etc.) já não é guardado:
+  // enchia a base de dados, gastava tráfego e fazia as gravações falharem.
+  const adicionarAuditoriaSegura = (registo) => {
+    if (/^(Eliminou|Anulou|Apagou|Removeu|Ajust)/i.test(String(registo?.acao || ""))) adicionarAuditoriaBruta(registo);
+  };
   const [pagamentosPendentes, setPagamentosPendentes, adicionarPagamentoPendenteSeguro] = usePersistente("pagamentosPendentes", [], setStatusSync);
   const [custos, setCustos] = usePersistente("custos", [], setStatusSync);
   const [faturas, setFaturas] = usePersistente("faturas", [], setStatusSync);
