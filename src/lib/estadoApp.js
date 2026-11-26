@@ -97,15 +97,20 @@ const ATRASO_BUSCA_MS = 1200;
 // recibo mexe em faturas, pagamentos e caixa) juntam-se num só pedido, em vez
 // de cada aparelho descarregar a lista inteira a cada alteração. É isto que
 // mais gastava a largura de banda do Supabase (limite do plano).
-const ATRASO_BUSCA_GRANDES_MS = 20000;
+const ATRASO_BUSCA_GRANDES_MS = 120000;
+// As faturas têm ~2,2 MB: eram descarregadas até 132 vezes por dia (~300 MB/dia)
+// e esgotaram o limite de tráfego do Supabase. Agora juntam-se num só pedido a
+// cada 10 minutos (as gravações continuam seguras: confere sempre a data antes).
+const ATRASO_FATURAS_MS = 10 * 60 * 1000;
 const COLECOES_GRANDES = new Set([
   "faturas", "pagamentosFeitos", "movimentosCaixa", "movimentosBancarios",
   "vendasProdutos", "historicoSubscricoes", "comprasMembros", "custos",
 ]);
 function atrasoDeBusca(chave) {
   const nome = String(chave).replace(/^teste_/, "");
+  if (nome === "faturas") return ATRASO_FATURAS_MS;
   if (COLECOES_GRANDES.has(nome)) return ATRASO_BUSCA_GRANDES_MS;
-  if (nome === "acessos") return 4000; // entradas/saídas: quase imediato, mas junta rajadas
+  if (nome === "acessos") return 15000; // entradas/saídas: junta rajadas
   return ATRASO_BUSCA_MS;
 }
 
@@ -113,9 +118,13 @@ export function subscreverColecao(chave, aoAlterar) {
   let temporizador = null;
   let ultimaDataVista = null;
   let desligado = false;
+  let pendenteOculto = false;
   const buscar = async () => {
     temporizador = null;
     if (desligado) return;
+    // Aparelho com o ecrã apagado / separador escondido: não descarrega agora
+    // (poupa tráfego); fá-lo quando voltarem a abrir.
+    if (typeof document !== "undefined" && document.hidden) { pendenteOculto = true; return; }
     try {
       // Pergunta primeiro só pela data (pedido minúsculo): se não há nada mais
       // novo do que o que já vimos, não descarrega a lista inteira.
@@ -153,7 +162,15 @@ export function subscreverColecao(chave, aoAlterar) {
       }
     )
     .subscribe();
-  canal.__parar = () => { desligado = true; if (temporizador) clearTimeout(temporizador); };
+  const aoVoltar = () => {
+    if (!document.hidden && pendenteOculto && !desligado) { pendenteOculto = false; buscar(); }
+  };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", aoVoltar);
+  canal.__parar = () => {
+    desligado = true;
+    if (temporizador) clearTimeout(temporizador);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", aoVoltar);
+  };
   return canal;
 }
 
