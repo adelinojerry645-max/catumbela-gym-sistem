@@ -174,6 +174,16 @@ export function subscreverColecao(chave, aoAlterar) {
   return canal;
 }
 
+// Atletas e acessos que existiam numa cópia de segurança do Supabase (4x por
+// dia) mas já não existem. Serve o ecrã "Recuperar dados" sem depender da auditoria.
+export async function lerRecuperaveisDasCopias() {
+  const [a, m] = await Promise.all([supabase.rpc("acessos_em_falta"), supabase.rpc("membros_em_falta")]);
+  return {
+    acessos: !a.error && Array.isArray(a.data) ? a.data : [],
+    membros: !m.error && Array.isArray(m.data) ? m.data : [],
+  };
+}
+
 export function desligarCanal(canal) {
   if (canal && canal.__parar) canal.__parar();
   if (canal) supabase.removeChannel(canal);

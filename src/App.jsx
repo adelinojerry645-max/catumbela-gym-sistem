@@ -9,7 +9,7 @@ import {
   Building2, Landmark, Smartphone, ImagePlus, RefreshCw, ToggleLeft, ToggleRight, RotateCcw,
   PlayCircle, PauseCircle, MessageSquare, Send, ChevronRight, ScanLine, Clock, Printer, Calendar, Megaphone, Award, Wrench, Cake, Star, Target, Download, Palette,
 } from "lucide-react";
-import { lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico } from "./lib/estadoApp";
+import { lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico, lerRecuperaveisDasCopias } from "./lib/estadoApp";
 import { QRCodeSVG } from "./lib/QRCodeSVG.jsx";
 import { prepararCorrida, gerarVideo, gerarCartaz, entregarFicheiro, videoSuportado } from "./videoAtleta.js";
 import { FOTOS_PLANOS, fotoDoPlano, PainelDono, ContasAPagar, ConfigPaginaPublica, EnviarPaginaPublica, contasUrgentes, maisUmMes, OpinioesAdmin, AlertasEstranhos, PontoEquilibrio, ComissoesPersonal, DesafiosMes } from "./extras.jsx";
@@ -11421,6 +11421,17 @@ function extrairCandidatosRecuperacao(auditLog, membrosAtuais, extras) {
       const c = porNome[h.membroNome.trim().toLowerCase()];
       if (c && !c.original) { c.idOriginal = h.membroId; }
     });
+    // Cópias de segurança do Supabase: atletas que existiam e já não existem.
+    (extras?.copias?.membros || []).forEach((mb) => {
+      if (!mb || !mb.nome || !/^CG-\d+$/.test(mb.numero || "")) return;
+      if (idsAtuais.has(mb.id) || numerosAtuais.has(mb.numero)) return;
+      const c = registar(mb.nome, mb.numero, {
+        data: "", hora: "",
+        texto: `Estava numa cópia de segurança${mb.plano ? ` — ${mb.plano}, vence ${mb.vencimento || "—"}` : ""}`,
+        plano: mb.plano || null, vencimento: mb.vencimento || null,
+      });
+      if (c && !c.original) c.original = mb;
+    });
   } catch { /* fontes extra nunca podem derrubar a página */ }
 
   // Blindado contra registos de auditoria antigos ou malformados (ex.:
@@ -11523,15 +11534,24 @@ function extrairAcessosDaAuditoria(auditLog, acessosAtuais) {
     .sort((a, b) => (a.data < b.data ? 1 : -1));
 }
 
-function RecuperarAcessosAuditoria({ auditLog, acessos, membros, onAdicionarAcessoManual }) {
+function RecuperarAcessosAuditoria({ auditLog, acessos, membros, onAdicionarAcessoManual, acessosDasCopias }) {
   const [recriados, setRecriados] = useState({});
   const candidatos = useMemo(() => {
     try {
-      return extrairAcessosDaAuditoria(auditLog, acessos);
+      const lista = extrairAcessosDaAuditoria(auditLog, acessos);
+      const existentes = new Set([...(acessos || []).map((a) => `${a?.numero}|${a?.data}`), ...lista.map((c) => `${c.numero}|${c.data}`)]);
+      (acessosDasCopias || []).forEach((a) => {
+        if (!a || !a.numero || !a.data) return;
+        const k = `${a.numero}|${a.data}`;
+        if (existentes.has(k)) return;
+        existentes.add(k);
+        lista.push({ nome: a.membro || a.numero, numero: a.numero, data: a.data, entrada: a.entrada, saida: a.saida || null });
+      });
+      return lista.sort((x, y) => (x.data < y.data ? 1 : -1));
     } catch {
       return []; // nunca deixa a página em branco, mesmo com algo completamente inesperado
     }
-  }, [auditLog, acessos]);
+  }, [auditLog, acessos, acessosDasCopias]);
 
   const recriar = (c) => {
     const membro = membros.find((m) => m.numero === c.numero) || { nome: c.nome, numero: c.numero, foto: null };
@@ -11576,15 +11596,15 @@ function RecuperarAcessosAuditoria({ auditLog, acessos, membros, onAdicionarAces
   );
 }
 
-function RecuperarDadosAuditoria({ auditLog, membros, planos, onRecriar, faturas, historicoSubscricoes }) {
+function RecuperarDadosAuditoria({ auditLog, membros, planos, onRecriar, faturas, historicoSubscricoes, copias }) {
   const [recriados, setRecriados] = useState({}); // chave -> true, depois de recriar
   const candidatos = useMemo(() => {
     try {
-      return extrairCandidatosRecuperacao(auditLog, membros, { faturas, historicoSubscricoes });
+      return extrairCandidatosRecuperacao(auditLog, membros, { faturas, historicoSubscricoes, copias });
     } catch {
       return []; // nunca deixa a página em branco, mesmo com algo completamente inesperado
     }
-  }, [auditLog, membros, faturas, historicoSubscricoes]);
+  }, [auditLog, membros, faturas, historicoSubscricoes, copias]);
 
   const [confirmacoes, setConfirmacoes] = useState({}); // nome -> "a-confirmar" | "ok" | "falhou" | "incerto"
   const recriar = (c) => {
@@ -17017,6 +17037,14 @@ export default function CatumbelaGymApp() {
       .catch(() => {});
   }, [tela]);
 
+  // Atletas/acessos que existiam nas cópias de segurança e já não existem
+  // (para o ecrã "Recuperar dados", sem depender da auditoria).
+  const [copiasRecuperaveis, setCopiasRecuperaveis] = useState({ acessos: [], membros: [] });
+  useEffect(() => {
+    if (tela !== "recuperar-dados") return;
+    lerRecuperaveisDasCopias().then(setCopiasRecuperaveis).catch(() => {});
+  }, [tela]);
+
   useEffect(() => {
     document.documentElement.classList.toggle("dark", escuro);
   }, [escuro]);
@@ -19770,8 +19798,8 @@ export default function CatumbelaGymApp() {
           )}
           {telaAtual === "recuperar-dados" && perfil === "administrador" && (
             <div className="space-y-4">
-              <RecuperarDadosAuditoria auditLog={auditLog} membros={membros} planos={planos} onRecriar={recriarMembroComSubscricao} faturas={faturas} historicoSubscricoes={historicoSubscricoes} />
-              <RecuperarAcessosAuditoria auditLog={auditLog} acessos={acessos} membros={membros} onAdicionarAcessoManual={adicionarAcessoManual} />
+              <RecuperarDadosAuditoria auditLog={auditLog} membros={membros} planos={planos} onRecriar={recriarMembroComSubscricao} faturas={faturas} historicoSubscricoes={historicoSubscricoes} copias={copiasRecuperaveis} />
+              <RecuperarAcessosAuditoria auditLog={auditLog} acessos={acessos} membros={membros} onAdicionarAcessoManual={adicionarAcessoManual} acessosDasCopias={copiasRecuperaveis.acessos} />
             </div>
           )}
           {telaAtual === "mensagens" && perfil === "administrador" && (
