@@ -13157,7 +13157,11 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
         const sessoesLongas = acessosDoMes.filter((a) => {
           if (!a.taxaSessaoLongaFatura) return false;
           const fat = faturas.find((f) => f.numero === a.taxaSessaoLongaFatura);
-          return !!fat && fat.estado !== "paga";
+          if (!fat || fat.estado === "paga") return false;
+          // Pagou os 300 Kz por inteiro em pagamentos parciais, mesmo que a fatura
+          // não tenha ficado marcada como "paga" (falha de gravação): dívida quitada.
+          const pago = (fat.pagamentosParciais || []).reduce((s, p) => s + Number(p.valor || 0), 0);
+          return pago < Number(fat.valor || 0);
         }).length;
         // Dias DISTINTOS, não sessões — vir treinar em vários dias do mês
         // conta para a consistência, mesmo que cada sessão seja curta;
