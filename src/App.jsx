@@ -11143,7 +11143,7 @@ function RelatorioDiario({ pagamentosFeitos, faturas, acessos }) {
 
     const folhaAcessos = criarFolhaOrganizada(
       acessosDoDia.map((a) => ({
-        Nome: a.membro, "Nº": a.numero, Entrada: a.entrada, Saída: a.saida || "Ainda no ginásio",
+        Data: /^\d{4}-\d{2}-\d{2}/.test(a.data || "") ? a.data.slice(0, 10).split("-").reverse().join("/") : (a.data || ""), Nome: a.membro, "Nº": a.numero, Entrada: a.entrada, Saída: a.saida || "Ainda no ginásio",
       })),
       "Acessos"
     );
@@ -13886,7 +13886,7 @@ const exportarMembros = () => {
   const exportarAcessos = () => {
     exportarExcelSimples(
       "acessos",
-      acessos.map((a) => ({ "Membro": a.membro, "Número": a.numero || "", "Entrada": a.entrada, "Saída": a.saida || "—" })),
+      acessos.map((a) => ({ "Data": /^\d{4}-\d{2}-\d{2}/.test(a.data || "") ? a.data.slice(0, 10).split("-").reverse().join("/") : (a.data || ""), "Membro": a.membro, "Número": a.numero || "", "Entrada": a.entrada, "Saída": a.saida || "—" })),
       "Acessos"
     );
   };
