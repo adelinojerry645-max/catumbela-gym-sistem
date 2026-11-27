@@ -1822,6 +1822,23 @@ function Dashboard({ aSincronizar: aLigar, membros, produtos, pagamentosFeitos, 
     .filter((m) => !(avisosEnviados || []).some((a) => a.chave === `${m.id}-vencido-${m.vencimento}`))
     .map((m) => ({ membro: m }));
 
+  // Aviso de mensalidade a vencer: a receção avisa 2 dias antes (e quem ainda
+  // não foi avisado continua na lista até vencer).
+  const [aEnviarEmMassaAVencer, setAEnviarEmMassaAVencer] = useState(false);
+  const chaveAVencer = (m) => `${m.id}-avencer-${m.vencimento}`;
+  const mensagemAVencer = (m) =>
+    `Olá ${m.nome.split(" ")[0]}! A sua mensalidade da ${dadosGinasio?.nome || "Catumbela Gym"} está a terminar. O último dia de treino é ${ultimoDiaDeTreino(m.vencimento)}. Passe por cá para renovar sem interromper o seu treino 💪`;
+  const aVencerEm2Dias = (() => {
+    const hoje = dataLocalISO(new Date());
+    const em2Dias = dataLocalISO(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000));
+    return membros
+      .filter((m) => m.estado === "ativo" && m.vencimento && m.vencimento >= hoje && m.vencimento <= em2Dias)
+      .sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
+  })();
+  const aVencerPorAvisar = aVencerEm2Dias
+    .filter((m) => !(avisosEnviados || []).some((a) => a.chave === chaveAVencer(m)))
+    .map((m) => ({ membro: m }));
+
   const total = membros.length;
   const [membrosChegaram, setMembrosChegaram] = useState(() => COLECOES_CARREGADAS.has("membros"));
   useEffect(() => {
@@ -2126,41 +2143,61 @@ function Dashboard({ aSincronizar: aLigar, membros, produtos, pagamentosFeitos, 
           </div>
         </Card>
 
-        {/* Lembrete de vencimento em breve — ainda ativos, mas a vencer nos próximos 3 dias */}
-        <Card title="A vencer nos próximos 3 dias" className="lg:col-span-2">
+        {/* Aviso de mensalidade a vencer — a receção avisa 2 dias antes */}
+        <Card title="A vencer nos próximos 2 dias" className="lg:col-span-2" action={
+          aVencerPorAvisar.length > 0 && (
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">{aVencerPorAvisar.length} por avisar</span>
+              <button onClick={() => setAEnviarEmMassaAVencer(true)} className="text-xs font-semibold text-tema-500 hover:underline">
+                Avisar todos
+              </button>
+            </div>
+          )
+        }>
           <div className="divide-y divide-slate-100 dark:divide-slate-700">
-            {membros.filter((m) => {
-              if (m.estado !== "ativo" || !m.vencimento) return false;
-              const hoje = dataLocalISO(new Date());
-              const em3Dias = dataLocalISO(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000));
-              return m.vencimento >= hoje && m.vencimento <= em3Dias;
-            }).map((m) => (
-              <div key={m.id} className="flex items-center justify-between py-2.5">
-                <div>
-                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{m.nome}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{m.numero} · último dia de treino: {ultimoDiaDeTreino(m.vencimento)}</p>
+            {aVencerEm2Dias.map((m) => {
+              const chave = chaveAVencer(m);
+              const envio = (avisosEnviados || []).find((a) => a.chave === chave);
+              return (
+                <div key={m.id} className="flex items-center justify-between py-2.5">
+                  <div>
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{m.nome}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{m.numero} · {m.plano || "—"} · último dia de treino: {ultimoDiaDeTreino(m.vencimento)}</p>
+                  </div>
+                  {envio ? (
+                    <span className="text-emerald-600 flex items-center gap-1 text-xs font-semibold" title={`Avisado por ${envio.canal} em ${envio.data} às ${envio.hora}`}>
+                      <CheckCircle2 size={14} /> Avisado {envio.data}
+                    </span>
+                  ) : (
+                    <div className="flex items-center gap-3">
+                      <a
+                        href={linkWhatsApp(m.telefone, mensagemAVencer(m))}
+                        target="_blank" rel="noreferrer"
+                        onClick={() => onMarcarEnviado && onMarcarEnviado(chave, m.id, "avencer", "WhatsApp")}
+                        title="Avisar por WhatsApp"
+                        className="text-emerald-600 hover:text-emerald-700"
+                      >
+                        <MessageCircle size={16} />
+                      </a>
+                      <a
+                        href={linkSMS(m.telefone, mensagemAVencer(m))}
+                        onClick={() => onMarcarEnviado && onMarcarEnviado(chave, m.id, "avencer", "SMS")}
+                        title="Avisar por SMS"
+                        className="text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                      >
+                        <Phone size={16} />
+                      </a>
+                    </div>
+                  )}
                 </div>
-                <a
-                  href={linkWhatsApp(m.telefone, `Olá ${m.nome.split(" ")[0]}! O teu último dia de treino é ${ultimoDiaDeTreino(m.vencimento)}. Passa por cá para renovar sem interromper o teu treino 💪`)}
-                  target="_blank" rel="noreferrer"
-                  title="Lembrar por WhatsApp"
-                  className="text-emerald-600 hover:text-emerald-700"
-                >
-                  <MessageCircle size={16} />
-                </a>
-              </div>
-            ))}
-            {membros.filter((m) => {
-              if (m.estado !== "ativo" || !m.vencimento) return false;
-              const hoje = dataLocalISO(new Date());
-              const em3Dias = dataLocalISO(new Date(Date.now() + 3 * 24 * 60 * 60 * 1000));
-              return m.vencimento >= hoje && m.vencimento <= em3Dias;
-            }).length === 0 && (
-              <p className="text-sm text-slate-400 dark:text-slate-500 py-3">Ninguém a vencer nos próximos 3 dias.</p>
+              );
+            })}
+            {aVencerEm2Dias.length === 0 && (
+              <p className="text-sm text-slate-400 dark:text-slate-500 py-3">Ninguém a vencer nos próximos 2 dias.</p>
             )}
           </div>
           <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-3">
-            Isto não envia sozinho — clica no ícone do WhatsApp de cada atleta para mandares o lembrete já escrito.
+            Isto não envia sozinho — clica no WhatsApp de cada atleta (ou em "Avisar todos") e a mensagem já vai escrita. Quem já foi avisado fica marcado.
           </p>
         </Card>
       </div>
@@ -2248,6 +2285,16 @@ function Dashboard({ aSincronizar: aLigar, membros, produtos, pagamentosFeitos, 
           gerarChave={(pessoa) => `${pessoa.membro.id}-vencido-${pessoa.membro.vencimento}`}
           onMarcarEnviado={onMarcarEnviado}
           onFechar={() => setAEnviarEmMassaVencidos(false)}
+        />
+      )}
+
+      {aEnviarEmMassaAVencer && (
+        <EnviarEmMassaModal
+          pessoas={aVencerPorAvisar}
+          gerarMensagem={(pessoa) => mensagemAVencer(pessoa.membro)}
+          gerarChave={(pessoa) => chaveAVencer(pessoa.membro)}
+          onMarcarEnviado={onMarcarEnviado}
+          onFechar={() => setAEnviarEmMassaAVencer(false)}
         />
       )}
     </div>
