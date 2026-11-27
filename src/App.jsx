@@ -1962,6 +1962,28 @@ function Dashboard({ aSincronizar: aLigar, membros, produtos, pagamentosFeitos, 
   return (
     <div className="space-y-5">
       <CapaDashboard nome={dadosGinasio?.nome} checkins={checkinsHoje.length} ativos={aSincronizar ? "…" : ativos} vencidos={aSincronizar ? 0 : vencidos} />
+      {/* Aviso bem visível: a receção não pode esquecer de avisar quem vai vencer */}
+      {!aSincronizar && aVencerPorAvisar.length > 0 && (
+        <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-500 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <AlertTriangle size={26} className="text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-slate-900 dark:text-slate-100">
+                {aVencerPorAvisar.length} {aVencerPorAvisar.length === 1 ? "atleta vai" : "atletas vão"} ficar sem mensalidade nos próximos 2 dias
+              </p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Avise agora para renovarem sem parar de treinar: {aVencerPorAvisar.slice(0, 3).map((p) => p.membro.nome.split(" ")[0]).join(", ")}{aVencerPorAvisar.length > 3 ? "…" : ""}
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setAEnviarEmMassaAVencer(true)}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 shrink-0"
+          >
+            <MessageCircle size={18} /> Avisar agora
+          </button>
+        </div>
+      )}
       {/* Cartões principais — estilo grande, empilhado */}
       <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${perfil === "administrador" ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
         <CartaoDashboard icon={Users} tone="violet" titulo="Total de Membros" subtitulo="Total de membros cadastrados" valor={aSincronizar ? "…" : total} />
