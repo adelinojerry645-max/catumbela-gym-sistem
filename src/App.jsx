@@ -7781,7 +7781,73 @@ function HistoricoSubscricaoMembro({ membro, historico, onFechar }) {
   );
 }
 
-function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovacao, onPausar, onRetomar, onCancelarPausa, perfil, dadosGinasio, historicoSubscricoes, onDarDias }) {
+// Lista de quem vai ficar sem mensalidade nos próximos 2 dias, com o botão de
+// avisar por WhatsApp/SMS (a mensagem já vai escrita). Aparece no ecrã
+// Subscrições para a receção não se esquecer de avisar.
+function AvisarAVencer({ membros, dadosGinasio, avisosEnviados, onMarcarEnviado }) {
+  const [emMassa, setEmMassa] = useState(false);
+  if (!onMarcarEnviado) return null;
+  const chave = (m) => `${m.id}-avencer-${m.vencimento}`;
+  const mensagem = (m) =>
+    `Olá ${m.nome.split(" ")[0]}! A sua mensalidade da ${dadosGinasio?.nome || "Catumbela Gym"} está a terminar. O último dia de treino é ${ultimoDiaDeTreino(m.vencimento)}. Passe por cá para renovar sem interromper o seu treino 💪`;
+  const hoje = dataLocalISO(new Date());
+  const em2Dias = dataLocalISO(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000));
+  const lista = membros
+    .filter((m) => m.estado === "ativo" && m.vencimento && m.vencimento >= hoje && m.vencimento <= em2Dias)
+    .sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
+  const porAvisar = lista.filter((m) => !(avisosEnviados || []).some((a) => a.chave === chave(m))).map((m) => ({ membro: m }));
+  return (
+    <>
+      <div className={`rounded-2xl border-2 p-4 ${porAvisar.length > 0 ? "border-amber-400 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-500" : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"}`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
+          <p className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <AlertTriangle size={18} className={porAvisar.length > 0 ? "text-amber-600" : "text-slate-400"} />
+            {lista.length === 0
+              ? "Ninguém a vencer nos próximos 2 dias"
+              : porAvisar.length > 0
+                ? `Avisar ${porAvisar.length} ${porAvisar.length === 1 ? "atleta" : "atletas"} — a mensalidade acaba nos próximos 2 dias`
+                : "Todos os que vencem nos próximos 2 dias já foram avisados ✓"}
+          </p>
+          {porAvisar.length > 0 && (
+            <button onClick={() => setEmMassa(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 shrink-0">
+              <MessageCircle size={18} /> Avisar todos
+            </button>
+          )}
+        </div>
+        {lista.length > 0 && (
+          <div className="divide-y divide-amber-100 dark:divide-slate-700">
+            {lista.map((m) => {
+              const envio = (avisosEnviados || []).find((a) => a.chave === chave(m));
+              return (
+                <div key={m.id} className="flex items-center justify-between py-2">
+                  <div>
+                    <p className="text-sm font-medium text-slate-900 dark:text-slate-100">{m.nome}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{m.numero} · último dia de treino: {ultimoDiaDeTreino(m.vencimento)}</p>
+                  </div>
+                  {envio ? (
+                    <span className="text-emerald-600 flex items-center gap-1 text-xs font-semibold"><CheckCircle2 size={14} /> Avisado {envio.data}</span>
+                  ) : (
+                    <div className="flex items-center gap-3">
+                      <a href={linkWhatsApp(m.telefone, mensagem(m))} target="_blank" rel="noreferrer" title="Avisar por WhatsApp"
+                        onClick={() => onMarcarEnviado(chave(m), m.id, "avencer", "WhatsApp")} className="text-emerald-600 hover:text-emerald-700"><MessageCircle size={18} /></a>
+                      <a href={linkSMS(m.telefone, mensagem(m))} title="Avisar por SMS"
+                        onClick={() => onMarcarEnviado(chave(m), m.id, "avencer", "SMS")} className="text-slate-500 dark:text-slate-400 hover:text-slate-700"><Phone size={18} /></a>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      {emMassa && (
+        <EnviarEmMassaModal pessoas={porAvisar} gerarMensagem={(p) => mensagem(p.membro)} gerarChave={(p) => chave(p.membro)} onMarcarEnviado={onMarcarEnviado} onFechar={() => setEmMassa(false)} />
+      )}
+    </>
+  );
+}
+
+function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovacao, onPausar, onRetomar, onCancelarPausa, perfil, dadosGinasio, historicoSubscricoes, onDarDias, avisosEnviados, onMarcarEnviado }) {
   const [aVerHistorico, setAVerHistorico] = useState(null); // membro selecionado
   const [diasParaId, setDiasParaId] = useState(null); // atleta a quem se está a dar dias
   const [editandoId, setEditandoId] = useState(null);
@@ -7910,6 +7976,7 @@ function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovac
 
   return (
     <div className="space-y-4">
+      <AvisarAVencer membros={membros} dadosGinasio={dadosGinasio} avisosEnviados={avisosEnviados} onMarcarEnviado={onMarcarEnviado} />
       <Card title={<span className="flex items-center gap-2"><ClipboardList size={16} className="text-tema-500" /> Subscrições ativas</span>}>
         <div className="flex flex-col sm:flex-row gap-2 mb-4">
           <div className="relative flex-1">
@@ -19779,7 +19846,7 @@ export default function CatumbelaGymApp() {
             <PersonalTrainers trainers={trainers} membros={membros} onAdd={adicionarTrainer} onRemove={removerTrainer} onAtribuirAluno={atribuirAluno} podeGerir={perfil === "administrador"} avaliacoesTrainer={avaliacoesTrainer} />
           )}
           {telaAtual === "subscricoes" && (
-            <Subscricoes membros={membros} planos={planos} onAtualizarSubscricao={atualizarSubscricao} onCancelarRenovacao={cancelarRenovacao} onPausar={pausarSubscricao} onRetomar={retomarSubscricao} onCancelarPausa={cancelarPausa} perfil={perfil} dadosGinasio={dadosGinasio} historicoSubscricoes={historicoSubscricoes} onDarDias={darDiasAoMembro} />
+            <Subscricoes membros={membros} planos={planos} onAtualizarSubscricao={atualizarSubscricao} onCancelarRenovacao={cancelarRenovacao} onPausar={pausarSubscricao} onRetomar={retomarSubscricao} onCancelarPausa={cancelarPausa} perfil={perfil} dadosGinasio={dadosGinasio} historicoSubscricoes={historicoSubscricoes} onDarDias={darDiasAoMembro} avisosEnviados={avisosEnviados} onMarcarEnviado={marcarAvisoEnviado} />
           )}
           {telaAtual === "pagamentos" && (
             <Pagamentos dadosGinasio={dadosGinasio} onRegistarAvulso={registarPagamentoAvulso} faturas={faturas} />
