@@ -1430,6 +1430,24 @@ const definirWhatsappAuto = (ativo) => {
 // Junta recibos do MESMO atleta gerados quase ao mesmo tempo (ex.: inscrição +
 // mensalidade) numa só mensagem, para não abrir duas janelas.
 const filaWhatsAppRecibos = { telefone: null, membro: null, docs: [], timer: null };
+// Plano B quando o navegador bloqueia a abertura automática: botão grande no
+// canto do ecrã. Um clique real abre sempre o WhatsApp.
+const mostrarBotaoWhatsAppRecibo = (link, nome) => {
+  try {
+    const antigo = document.getElementById("botao-whatsapp-recibo");
+    if (antigo) antigo.remove();
+    const caixa = document.createElement("a");
+    caixa.id = "botao-whatsapp-recibo";
+    caixa.href = link;
+    caixa.target = "_blank";
+    caixa.rel = "noreferrer";
+    caixa.textContent = `Enviar recibo por WhatsApp a ${String(nome || "").split(" ")[0]}`;
+    caixa.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;background:#059669;color:#fff;font:600 15px system-ui,sans-serif;padding:14px 20px;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.3);text-decoration:none;max-width:calc(100vw - 32px)";
+    caixa.addEventListener("click", () => setTimeout(() => caixa.remove(), 300));
+    document.body.appendChild(caixa);
+    setTimeout(() => caixa.remove(), 120000);
+  } catch { /* ignora */ }
+};
 const agendarWhatsAppRecibo = (documento, nomeGinasio) => {
   try {
     if (!whatsappAutoAtivo() || typeof window === "undefined") return;
@@ -1453,7 +1471,13 @@ const agendarWhatsAppRecibo = (documento, nomeGinasio) => {
       filaWhatsAppRecibos.docs = []; filaWhatsAppRecibos.timer = null;
       if (!docs.length) return;
       const mensagem = mensagemComprovativo(docs, nomeGinasio, m.nome);
-      window.open(linkWhatsApp(tel, mensagem), "_blank", "noopener");
+      const link = linkWhatsApp(tel, mensagem);
+      // Com "noopener" o window.open devolve sempre null, por isso não dá para
+      // saber se foi bloqueado. Abrimos sem isso e, se o navegador bloquear
+      // (o recibo demorou e o clique já "expirou"), mostramos um botão grande.
+      let janela = null;
+      try { janela = window.open(link, "_blank"); if (janela) janela.opener = null; } catch { janela = null; }
+      if (!janela || janela.closed) mostrarBotaoWhatsAppRecibo(link, m.nome);
     }, 700);
   } catch { /* nunca deixa isto estragar a geração do recibo */ }
 };
