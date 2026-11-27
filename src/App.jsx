@@ -16492,6 +16492,11 @@ export default function CatumbelaGymApp() {
   // se a sessão aqui ainda é a "oficial" da conta ou se foi substituída por
   // um login mais recente noutro aparelho (ver sessoesAtivas mais abaixo).
   const [meuTokenSessao, setMeuTokenSessao] = useLocalOnly("meuTokenSessao", null);
+  // Hora em que ESTE aparelho entrou. Serve para distinguir "outro aparelho entrou
+  // depois de mim" (termina a sessão) de "o servidor ainda tem dados antigos"
+  // (ex.: atualizei a página antes de a minha entrada chegar ao servidor) — neste
+  // segundo caso NÃO se deve deitar a pessoa fora.
+  const [meuLoginEm, setMeuLoginEm] = useLocalOnly("meuLoginEm", null);
   const [avisoSessaoEncerrada, setAvisoSessaoEncerrada] = useState(false);
   // Lembra o ecrã onde estavas: ao recarregar a página, volta ao mesmo sítio
   // (em vez de ir sempre para o Início).
@@ -16617,6 +16622,14 @@ export default function CatumbelaGymApp() {
     if (!autenticado || !contaAtual || !meuTokenSessao) return;
     const tokenAtivo = sessoesAtivas?.[contaAtual.id]?.token;
     if (tokenAtivo && tokenAtivo !== meuTokenSessao) {
+      const dataServidor = Date.parse(sessoesAtivas?.[contaAtual.id]?.data || "");
+      const dataMinha = Date.parse(meuLoginEm || "");
+      if (Number.isFinite(dataServidor) && Number.isFinite(dataMinha) && dataServidor < dataMinha) {
+        // O servidor tem uma entrada MAIS ANTIGA do que a minha: a minha ainda não
+        // tinha chegado lá. Reafirma a minha sessão em vez de sair.
+        setSessoesAtivas((atual) => ({ ...atual, [contaAtual.id]: { token: meuTokenSessao, data: meuLoginEm } }));
+        return;
+      }
       setAutenticado(false);
       setPerfil(null);
       setContaAtual(null);
@@ -17189,8 +17202,10 @@ export default function CatumbelaGymApp() {
     // dispositivo aberto na mesma conta, ele deteta este novo token
     // (sessoesAtivas sincroniza em tempo real) e termina a sessão dele.
     const token = gerarTokenSessao();
+    const agoraLogin = new Date().toISOString();
     setMeuTokenSessao(token);
-    setSessoesAtivas((atual) => ({ ...atual, [conta.id]: { token, data: new Date().toISOString() } }));
+    setMeuLoginEm(agoraLogin);
+    setSessoesAtivas((atual) => ({ ...atual, [conta.id]: { token, data: agoraLogin } }));
     setAvisoSessaoEncerrada(false);
     // Contas antigas (palavra-passe em texto simples) ficam protegidas ao entrar.
     if (!estaProtegida(conta.senha)) {
