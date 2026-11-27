@@ -7796,6 +7796,25 @@ function AvisarAVencer({ membros, dadosGinasio, avisosEnviados, onMarcarEnviado 
     .filter((m) => m.estado === "ativo" && m.vencimento && m.vencimento >= hoje && m.vencimento <= em2Dias)
     .sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
   const porAvisar = lista.filter((m) => !(avisosEnviados || []).some((a) => a.chave === chave(m))).map((m) => ({ membro: m }));
+  // Enviar a TODOS de uma vez: lista de difusão do WhatsApp Business. O WhatsApp
+  // não deixa um site enviar a várias pessoas sozinho, por isso descarrega-se
+  // um ficheiro de contactos e a mensagem, e a receção envia a lista de uma vez.
+  const comTelefone = porAvisar.filter((p) => p.membro.telefone);
+  const mensagemGeral = `Olá! A sua mensalidade da ${dadosGinasio?.nome || "Catumbela Gym"} está a terminar. Passe por cá para renovar sem interromper o seu treino 💪`;
+  const descarregarContactos = () => {
+    const esc = (t) => String(t || "").replace(/[\\;,]/g, " ").replace(/\r?\n/g, " ");
+    const vcf = comTelefone.map((p) => `BEGIN:VCARD\r\nVERSION:3.0\r\nFN:${esc(p.membro.nome)} (CG)\r\nTEL;TYPE=CELL:+${numeroInternacional(p.membro.telefone)}\r\nEND:VCARD`).join("\r\n") + "\r\n";
+    const url = URL.createObjectURL(new Blob([vcf], { type: "text/vcard" }));
+    const el = document.createElement("a");
+    el.href = url; el.download = `a-vencer-${hoje}.vcf`;
+    document.body.appendChild(el); el.click(); el.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+  const [copiada, setCopiada] = useState(false);
+  const copiarMensagem = async () => {
+    try { await navigator.clipboard.writeText(mensagemGeral); setCopiada(true); setTimeout(() => setCopiada(false), 2500); } catch { /* sem permissão */ }
+  };
+  const marcarTodosAvisados = () => porAvisar.forEach((p) => onMarcarEnviado(chave(p.membro), p.membro.id, "avencer", "Difusão"));
   return (
     <>
       <div className={`rounded-2xl border-2 p-4 ${porAvisar.length > 0 ? "border-amber-400 bg-amber-50 dark:bg-amber-900/20 dark:border-amber-500" : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"}`}>
@@ -7810,10 +7829,20 @@ function AvisarAVencer({ membros, dadosGinasio, avisosEnviados, onMarcarEnviado 
           </p>
           {porAvisar.length > 0 && (
             <button onClick={() => setEmMassa(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 shrink-0">
-              <MessageCircle size={18} /> Avisar todos
+              <MessageCircle size={18} /> Avisar um a um
             </button>
           )}
         </div>
+        {comTelefone.length > 1 && (
+          <div className="mb-3 rounded-lg bg-white/70 dark:bg-slate-900 p-3 text-xs text-slate-600 dark:text-slate-300 space-y-2">
+            <p><strong>Enviar a todos de uma vez (WhatsApp Business):</strong> 1) descarregue os contactos e abra o ficheiro no telemóvel para guardar os números; 2) crie uma lista de difusão com eles; 3) cole a mensagem copiada e envie; 4) carregue em "Marcar todos como avisados".</p>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={descarregarContactos} className="px-3 py-1.5 rounded-lg bg-tema-500 text-white font-semibold">Descarregar contactos ({comTelefone.length})</button>
+              <button onClick={copiarMensagem} className="px-3 py-1.5 rounded-lg ring-1 ring-slate-300 dark:ring-slate-600 font-semibold">{copiada ? "Copiada ✔" : "Copiar mensagem"}</button>
+              <button onClick={marcarTodosAvisados} className="px-3 py-1.5 rounded-lg ring-1 ring-emerald-500 text-emerald-700 dark:text-emerald-400 font-semibold">Marcar todos como avisados</button>
+            </div>
+          </div>
+        )}
         {lista.length > 0 && (
           <div className="divide-y divide-amber-100 dark:divide-slate-700">
             {lista.map((m) => {
