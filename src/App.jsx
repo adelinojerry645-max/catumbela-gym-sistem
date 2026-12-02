@@ -8103,6 +8103,7 @@ function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovac
                       <td className="py-2.5 text-slate-600 dark:text-slate-300">{kz(plano?.preco || 0)}</td>
                       <td className="py-2.5 text-slate-600 dark:text-slate-300">
                         {m.vencimento ? ultimoDiaDeTreino(m.vencimento) : <span className="text-slate-400 dark:text-slate-500 italic">Sem subscrição</span>} {dias !== null && dias >= 0 && dias <= 5 && <span className="text-amber-500 text-xs ml-1">({dias}d)</span>}
+                        {dias !== null && dias < 0 && m.estado !== "pausada" && <span className="text-red-600 dark:text-red-400 text-xs font-bold ml-1" title={`Está em dívida há ${-dias} dia${dias === -1 ? "" : "s"}`}>(−{-dias}d)</span>}
                       </td>
                       <td className="py-2.5"><Pill estado={m.estado} /></td>
                       <td className="py-2.5 text-right">
