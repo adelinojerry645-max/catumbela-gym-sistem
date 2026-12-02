@@ -13546,6 +13546,41 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
   );
 }
 
+// Ecrã "Desafios do Mês": mostra primeiro o Desafio de Natal (fixo) e depois os desafios normais.
+function DesafiosComNatal({ desafios, setDesafios, membros, acessos, faturas, dadosGinasio, onDefinirSexo }) {
+  const [aVer, setAVer] = useState(false);
+  const hoje = dataLocalISO(new Date());
+  const { resumo, decorridos, total } = useMemo(() => calcularDesafioNatal(membros, acessos, faturas, hoje), [membros, acessos, faturas, hoje]);
+  const comecou = hoje >= DESAFIO_NATAL.inicio;
+  return (
+    <div className="space-y-5">
+      <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 dark:border-emerald-500 p-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="text-2xl">🎄</span>
+            <div>
+              <p className="font-bold text-slate-900 dark:text-slate-100">Desafio de Natal — 18 dias, de 03/12 a 23/12</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                Segunda a sábado (domingos não contam) · prémio: creatina + t-shirt + 1 semana grátis · homens e mulheres separados · quem tem taxa por pagar não participa.
+              </p>
+              <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300 mt-1">
+                {comecou
+                  ? `${Math.min(decorridos, total)}/${total} dias passados · ${resumo.completaram} completaram · ${resumo.naCorrida} na corrida`
+                  : "A contagem começa amanhã, 03/12."}
+              </p>
+            </div>
+          </div>
+          <button onClick={() => setAVer(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 shrink-0">
+            <Award size={18} /> Ver quem está a participar
+          </button>
+        </div>
+      </div>
+      {aVer && <DesafioNatal membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} onDefinirSexo={onDefinirSexo} onFechar={() => setAVer(false)} />}
+      <DesafiosMes desafios={desafios} setDesafios={setDesafios} membros={membros} acessos={acessos} />
+    </div>
+  );
+}
+
 function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, dadosGinasio, onFechar, onDefinirSexo, faturas = [] }) {
   const [mesEscolhido, setMesEscolhido] = useState(mesLocalISO(new Date()));
   // Período do ranking: um mês inteiro, ou uma semana (segunda a domingo) —
@@ -20186,7 +20221,7 @@ export default function CatumbelaGymApp() {
           {telaAtual === "alertas" && perfil === "administrador" && <AlertasEstranhos auditLog={auditLog} movimentosCaixa={movimentosCaixa} pagamentosFeitos={pagamentosFeitos} />}
           {telaAtual === "equilibrio" && perfil === "administrador" && <PontoEquilibrio membros={membros} planos={planos} despesasFixas={despesasFixas} setDespesasFixas={setDespesasFixas} custos={custos} pagamentosFeitos={pagamentosFeitos} />}
           {telaAtual === "comissoes" && perfil === "administrador" && <ComissoesPersonal trainers={trainers} membros={membros} faturas={faturas} comissoes={comissoes} setComissoes={setComissoes} />}
-          {telaAtual === "desafios" && perfil === "administrador" && <DesafiosMes desafios={desafios} setDesafios={setDesafios} membros={membros} acessos={acessos} />}
+          {telaAtual === "desafios" && perfil === "administrador" && <DesafiosComNatal desafios={desafios} setDesafios={setDesafios} membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} onDefinirSexo={(id, sexo) => setMembros((atual) => atual.map((m) => (m.id === id ? { ...m, sexo } : m)))} />}
           {telaAtual === "poupanca" && perfil === "administrador" && (
             <Poupanca itens={poupanca} saldoCaixa={saldoCaixaAtual} dadosGinasio={dadosGinasio} onMovimento={registarMovimentoPoupanca} onRemoverMovimento={removerMovimentoPoupanca} onNovaMeta={criarMetaPoupanca} onRemoverMeta={removerMetaPoupanca} />
           )}
