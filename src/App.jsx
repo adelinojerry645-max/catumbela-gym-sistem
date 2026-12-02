@@ -1838,6 +1838,7 @@ function Card({ title, action, children, className = "" }) {
 // TELAS
 // ---------------------------------------------------------------------
 function Dashboard({ aSincronizar: aLigar, membros, produtos, pagamentosFeitos, acessos, custos, perfil, dadosGinasio, movimentosCaixa, movimentosBancarios, equipamentos, avisosEnviados, onMarcarEnviado, faturas, planos }) {
+  const [aVerDesafio, setAVerDesafio] = useState(false);
   const [aEnviarEmMassaVencidos, setAEnviarEmMassaVencidos] = useState(false);
   const mensagemVencido = (m) =>
     `Olá ${m.nome.split(" ")[0]}, a sua mensalidade da Catumbela Gym está vencida desde ${m.vencimento}. Pode regularizar quando puder 💪`;
@@ -2007,6 +2008,26 @@ function Dashboard({ aSincronizar: aLigar, membros, produtos, pagamentosFeitos, 
             <MessageCircle size={18} /> Avisar agora
           </button>
         </div>
+      )}
+      {/* Desafio de Natal: visível de 1 a 23 de Dezembro de 2026 */}
+      {(() => { const h = dataLocalISO(new Date()); return h >= "2026-12-01" && h <= "2026-12-23"; })() && (
+        <div className="rounded-2xl border-2 border-emerald-400 bg-emerald-50 dark:bg-emerald-900/20 dark:border-emerald-500 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="text-2xl">🎄</span>
+            <div>
+              <p className="font-bold text-slate-900 dark:text-slate-100">Desafio de Natal — 18 dias de 3 a 23 Dez</p>
+              <p className="text-sm text-slate-600 dark:text-slate-300">
+                {dataLocalISO(new Date()) < "2026-12-03" ? "A contagem começa amanhã, 03/12." : "Veja quem já está a treinar e quem vai ganhar."}
+              </p>
+            </div>
+          </div>
+          <button onClick={() => setAVerDesafio(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 shrink-0">
+            <Award size={18} /> Ver desafio
+          </button>
+        </div>
+      )}
+      {aVerDesafio && (
+        <DesafioNatal membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} onFechar={() => setAVerDesafio(false)} />
       )}
       {/* Cartões principais — estilo grande, empilhado */}
       <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${perfil === "administrador" ? "xl:grid-cols-5" : "xl:grid-cols-4"}`}>
@@ -13302,6 +13323,229 @@ function RelatorioHorarioColaboradores({ contas, registosPonto, dadosGinasio, on
   );
 }
 
+// ───────────── Desafio de Natal (3 a 23 de Dezembro de 2026) ─────────────
+// Treinar TODOS os dias de segunda a sábado (domingos não contam). A contagem
+// é pela ENTRADA do atleta no ginásio (Controlo de Acessos). Quem tiver taxa
+// por pagar não participa. Homens e mulheres têm vencedores separados.
+const DESAFIO_NATAL = { inicio: "2026-12-03", fim: "2026-12-23", meta: 18 };
+const diasValidosDesafio = (() => {
+  const lista = [];
+  const d = new Date(DESAFIO_NATAL.inicio + "T12:00:00");
+  const fim = new Date(DESAFIO_NATAL.fim + "T12:00:00");
+  while (d <= fim) {
+    if (d.getDay() !== 0) lista.push(dataLocalISO(d));
+    d.setDate(d.getDate() + 1);
+  }
+  return lista;
+})();
+
+function calcularDesafioNatal(membros, acessos, faturas, hojeISO) {
+  const meta = DESAFIO_NATAL.meta;
+  const validos = new Set(diasValidosDesafio);
+  // Mesma regra do Melhor Atleta: a taxa só conta enquanto a fatura existe e está por pagar.
+  const taxaPorPagar = (a) => {
+    if (!a.taxaSessaoLongaFatura) return false;
+    const fat = (faturas || []).find((f) => f.numero === a.taxaSessaoLongaFatura);
+    if (!fat || fat.estado === "paga") return false;
+    const pago = (fat.pagamentosParciais || []).reduce((s, p) => s + Number(p.valor || 0), 0);
+    return pago < Number(fat.valor || 0);
+  };
+  const porNumero = new Map();
+  (acessos || []).forEach((a) => {
+    if (!a.numero) return;
+    let r = porNumero.get(a.numero);
+    if (!r) { r = { dias: new Set(), taxas: 0 }; porNumero.set(a.numero, r); }
+    const dia = String(a.data || "").slice(0, 10);
+    if (a.entrada && validos.has(dia)) r.dias.add(dia);
+    if (taxaPorPagar(a)) r.taxas += 1;
+  });
+  const decorridos = diasValidosDesafio.filter((d) => d <= hojeISO).length;
+  const linhas = [];
+  (membros || []).forEach((m) => {
+    const r = porNumero.get(m.numero);
+    if (!r || r.dias.size === 0) return;
+    const dias = r.dias.size;
+    const porViver = diasValidosDesafio.filter((d) => d > hojeISO || (d === hojeISO && !r.dias.has(d))).length;
+    const maxPossivel = dias + porViver;
+    const estado = r.taxas > 0 ? "fora" : dias >= meta ? "completou" : maxPossivel >= meta ? "naCorrida" : "perdeu";
+    linhas.push({ membro: m, dias, diasSet: r.dias, taxas: r.taxas, estado, maxPossivel });
+  });
+  linhas.sort((a, b) => b.dias - a.dias || String(a.membro.nome).localeCompare(String(b.membro.nome)));
+  const resumo = { completaram: 0, naCorrida: 0, perderam: 0, fora: 0 };
+  linhas.forEach((l) => {
+    if (l.estado === "completou") resumo.completaram += 1;
+    else if (l.estado === "naCorrida") resumo.naCorrida += 1;
+    else if (l.estado === "perdeu") resumo.perderam += 1;
+    else resumo.fora += 1;
+  });
+  return { linhas, resumo, decorridos, total: diasValidosDesafio.length };
+}
+
+function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, onDefinirSexo }) {
+  const hoje = dataLocalISO(new Date());
+  const [categoriaEscolhida, setCategoria] = useState(null); // "M" | "F" | "sem"
+  const { linhas, resumo, decorridos, total } = useMemo(
+    () => calcularDesafioNatal(membros, acessos, faturas, hoje),
+    [membros, acessos, faturas, hoje]
+  );
+  const dmy = (iso) => iso.split("-").reverse().slice(0, 2).join("/");
+  const comecou = hoje >= DESAFIO_NATAL.inicio;
+  const acabou = hoje > DESAFIO_NATAL.fim;
+  const nomeGinasio = dadosGinasio?.nome || "Catumbela Gym";
+  const catDe = (l) => (l.membro.sexo === "M" || l.membro.sexo === "F" ? l.membro.sexo : "sem");
+  const contagem = { M: 0, F: 0, sem: 0 };
+  linhas.forEach((l) => { contagem[catDe(l)] += 1; });
+  const categoria = categoriaEscolhida || (contagem.M + contagem.F === 0 && contagem.sem > 0 ? "sem" : "M");
+  const visiveis = linhas.filter((l) => catDe(l) === categoria);
+  const completaram = visiveis.filter((l) => l.estado === "completou");
+  const rotuloEstado = {
+    completou: ["Completou", "bg-emerald-100 text-emerald-700"],
+    naCorrida: ["Na corrida", "bg-sky-100 text-sky-700"],
+    perdeu: ["Já não consegue", "bg-slate-200 text-slate-600"],
+    fora: ["Fora — taxa por pagar", "bg-red-100 text-red-700"],
+  };
+  const msgParabens = (l) => `Parabéns, ${l.membro.nome.split(" ")[0]}! 🎄🏆 Completou o Desafio de Natal da ${nomeGinasio} com ${l.dias} dias de treino! Passe na receção para receber o seu prémio: creatina, t-shirt e 1 semana grátis. 💪`;
+  const msgTaxa = (l) => `Olá ${l.membro.nome.split(" ")[0]}! No Desafio de Natal da ${nomeGinasio}, quem tem taxa por pagar não participa. Passe na receção e pague a sua taxa para voltar ao desafio. 💪`;
+
+  return (
+    <div className="fixed inset-0 bg-black/50 z-50 overflow-y-auto print:bg-white print:static">
+      <div className="max-w-3xl mx-auto bg-white my-4 rounded-2xl print:rounded-none print:my-0 p-6 text-slate-800 area-imprimivel">
+        <div className="flex items-center justify-between mb-4 print:hidden">
+          <h2 className="font-bold text-lg">🎄 Desafio de Natal</h2>
+          <div className="flex items-center gap-2">
+            <button onClick={() => window.print()} className="flex items-center gap-1.5 text-sm font-semibold bg-tema-500 text-white rounded-lg px-3 py-2">
+              <Printer size={15} /> Imprimir / Guardar PDF
+            </button>
+            <button onClick={onFechar}><X size={20} className="text-slate-400" /></button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 border-b pb-3 mb-4">
+          {dadosGinasio?.logo && <img src={dadosGinasio.logo} alt="Logótipo" className="h-10" />}
+          <div>
+            <h1 className="text-xl font-extrabold">{nomeGinasio}</h1>
+            <p className="text-xs text-slate-500">Desafio de Natal — de {dmy(DESAFIO_NATAL.inicio)} a {dmy(DESAFIO_NATAL.fim)} · gerado em {new Date().toLocaleDateString("pt-PT")}</p>
+          </div>
+        </div>
+
+        <div className="bg-emerald-50 ring-1 ring-emerald-200 rounded-xl p-4 mb-4 text-sm">
+          <p className="font-bold text-emerald-800 mb-1">Regras</p>
+          <ul className="list-disc pl-5 text-slate-700 space-y-0.5">
+            <li>Treinar <strong>todos os dias, de segunda a sábado</strong>, de {dmy(DESAFIO_NATAL.inicio)} a {dmy(DESAFIO_NATAL.fim)}: são <strong>{total} dias</strong>. Domingos não contam.</li>
+            <li>Os dias contam pela <strong>entrada do atleta no ginásio</strong> (Controlo de Acessos).</li>
+            <li>Quem tiver <strong>taxa por pagar não participa</strong> (volta ao desafio quando pagar).</li>
+            <li>Homens e mulheres têm vencedores separados. Prémio: creatina + t-shirt + 1 semana grátis.</li>
+          </ul>
+        </div>
+
+        {!comecou ? (
+          <p className="text-sm bg-amber-50 ring-1 ring-amber-200 rounded-xl p-4">
+            O desafio ainda não começou: a contagem começa em <strong>{dmy(DESAFIO_NATAL.inicio)}</strong>. Volte aqui a partir desse dia para ver quem já está a treinar.
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4 text-center">
+              <div className="rounded-xl bg-slate-50 p-3"><p className="text-xl font-extrabold">{Math.min(decorridos, total)}/{total}</p><p className="text-[11px] text-slate-500">dias passados</p></div>
+              <div className="rounded-xl bg-emerald-50 p-3"><p className="text-xl font-extrabold text-emerald-700">{resumo.completaram}</p><p className="text-[11px] text-slate-500">completaram</p></div>
+              <div className="rounded-xl bg-sky-50 p-3"><p className="text-xl font-extrabold text-sky-700">{resumo.naCorrida}</p><p className="text-[11px] text-slate-500">na corrida</p></div>
+              <div className="rounded-xl bg-slate-50 p-3"><p className="text-xl font-extrabold text-slate-600">{resumo.perderam}</p><p className="text-[11px] text-slate-500">já não conseguem</p></div>
+              <div className="rounded-xl bg-red-50 p-3"><p className="text-xl font-extrabold text-red-700">{resumo.fora}</p><p className="text-[11px] text-slate-500">fora por taxa</p></div>
+            </div>
+
+            <div className="print:hidden flex flex-wrap gap-2 mb-4">
+              {[["M", "Homens"], ["F", "Mulheres"], ...(contagem.sem > 0 ? [["sem", "Sem sexo definido"]] : [])].map(([id, rotulo]) => (
+                <button key={id} onClick={() => setCategoria(id)}
+                  className={`text-sm font-semibold rounded-full px-4 py-1.5 ${categoria === id ? "bg-tema-500 text-white" : "ring-1 ring-slate-200 text-slate-600"}`}>
+                  {rotulo} ({contagem[id]})
+                </button>
+              ))}
+            </div>
+
+            {categoria === "sem" && visiveis.length > 0 && (
+              <div className="print:hidden bg-slate-50 rounded-xl p-3 mb-4 text-sm">
+                <p className="text-xs text-slate-500 mb-2">
+                  {onDefinirSexo ? "Escolha o sexo de cada atleta. Fica guardado na ficha." : "Estes atletas ainda não têm o sexo na ficha. Defina-o em Relatórios › Melhor atleta do mês, ou na ficha do atleta."}
+                </p>
+                {onDefinirSexo && visiveis.map((l) => (
+                  <div key={l.membro.id} className="flex items-center justify-between py-1">
+                    <span>{l.membro.nome}</span>
+                    <span className="flex gap-1.5">
+                      <button onClick={() => onDefinirSexo(l.membro.id, "M")} className="text-xs font-semibold rounded-full px-3 py-1 bg-sky-600 text-white">Homem</button>
+                      <button onClick={() => onDefinirSexo(l.membro.id, "F")} className="text-xs font-semibold rounded-full px-3 py-1 bg-pink-600 text-white">Mulher</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {completaram.length > 0 && (
+              <div className="bg-amber-50 ring-1 ring-amber-200 rounded-xl p-4 mb-4 flex items-start gap-3">
+                <Award size={30} className="text-amber-500 shrink-0" />
+                <div className="text-sm">
+                  <p className="text-xs font-bold text-amber-700 uppercase tracking-wide">Completaram o desafio ({categoria === "F" ? "Mulheres" : categoria === "M" ? "Homens" : "Sem sexo definido"})</p>
+                  <p className="font-bold text-slate-900">{completaram.map((l) => l.membro.nome).join(", ")}</p>
+                  {completaram.length > 1 && <p className="text-xs text-slate-500 mt-1">Mais de uma pessoa completou: decida o desempate (por exemplo, quem terminou primeiro).</p>}
+                </div>
+              </div>
+            )}
+
+            {visiveis.length === 0 ? (
+              <p className="text-sm text-slate-400">Ainda não há atletas nesta lista. Os atletas aparecem aqui assim que fizerem a 1.ª entrada dentro do desafio.</p>
+            ) : (
+              <div className="space-y-2">
+                {visiveis.map((l, i) => (
+                  <div key={l.membro.id} className="ring-1 ring-slate-200 rounded-xl p-3 break-inside-avoid">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-slate-900">{i + 1}. {l.membro.nome} <span className="text-xs font-normal text-slate-400">{l.membro.numero}</span></p>
+                        <p className="text-xs text-slate-500">
+                          {l.dias} de {total} dias
+                          {l.estado === "naCorrida" ? ` · ainda pode chegar a ${l.maxPossivel}` : ""}
+                          {l.taxas > 0 ? ` · ${l.taxas} taxa${l.taxas > 1 ? "s" : ""} por pagar` : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[11px] font-semibold rounded-full px-2.5 py-1 ${rotuloEstado[l.estado][1]}`}>{rotuloEstado[l.estado][0]}</span>
+                        {l.estado === "completou" && l.membro.telefone && (
+                          <a href={linkWhatsApp(l.membro.telefone, msgParabens(l))} target="_blank" rel="noreferrer" className="print:hidden flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-2.5 py-1.5">
+                            <MessageSquare size={13} /> Parabéns
+                          </a>
+                        )}
+                        {l.estado === "fora" && l.membro.telefone && (
+                          <a href={linkWhatsApp(l.membro.telefone, msgTaxa(l))} target="_blank" rel="noreferrer" className="print:hidden flex items-center gap-1 text-xs font-semibold bg-red-600 text-white rounded-lg px-2.5 py-1.5">
+                            <MessageSquare size={13} /> Avisar da taxa
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {diasValidosDesafio.map((d) => {
+                        const veio = l.diasSet.has(d);
+                        const passado = d < hoje;
+                        const cor = veio ? "bg-emerald-500 text-white" : passado ? "bg-red-200 text-red-700" : "bg-slate-100 text-slate-400";
+                        return (
+                          <span key={d} title={`${dmy(d)} — ${veio ? "veio" : passado ? "faltou" : "ainda não chegou"}`}
+                            className={`w-6 h-6 rounded text-[9px] font-semibold flex items-center justify-center ${cor}`}>
+                            {d.slice(8)}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-slate-400 mt-3">
+              Verde = veio nesse dia · vermelho = faltou · cinzento = dia que ainda não chegou. Os números são os dias de Dezembro (domingos não aparecem).
+              {acabou ? " O desafio terminou." : ""}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, dadosGinasio, onFechar, onDefinirSexo, faturas = [] }) {
   const [mesEscolhido, setMesEscolhido] = useState(mesLocalISO(new Date()));
   // Período do ranking: um mês inteiro, ou uma semana (segunda a domingo) —
@@ -13865,6 +14109,7 @@ function Relatorios({ membros, planos, produtos, pagamentosFeitos, acessos, cont
   const [aVerRelatorioMensal, setAVerRelatorioMensal] = useState(false);
   const [aVerEvolucaoTreino, setAVerEvolucaoTreino] = useState(false);
   const [aVerMelhorAtleta, setAVerMelhorAtleta] = useState(false);
+  const [aVerDesafioNatal, setAVerDesafioNatal] = useState(false);
   const [aVerRelatorioColaboradores, setAVerRelatorioColaboradores] = useState(false);
 
   // Produtos mais e menos vendidos — para saber o que reabastecer e o que
@@ -14351,6 +14596,12 @@ const exportarMembros = () => {
             <TrendingUp size={15} /> Evolução do atleta — peso e cargas (PDF)
           </button>
           <button
+            onClick={() => setAVerDesafioNatal(true)}
+            className="flex items-center justify-center gap-2 ring-1 ring-emerald-300 dark:ring-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
+          >
+            <Award size={15} /> Desafio de Natal (PDF)
+          </button>
+          <button
             onClick={() => setAVerMelhorAtleta(true)}
             className="flex items-center justify-center gap-2 ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
           >
@@ -14382,6 +14633,14 @@ const exportarMembros = () => {
         <RelatorioEvolucaoTreino
           membros={membros} acessos={acessos} avaliacoesFisicas={avaliacoesFisicas} dadosGinasio={dadosGinasio}
           onFechar={() => setAVerEvolucaoTreino(false)}
+        />
+      )}
+
+      {aVerDesafioNatal && (
+        <DesafioNatal
+          membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio}
+          onDefinirSexo={onDefinirSexo}
+          onFechar={() => setAVerDesafioNatal(false)}
         />
       )}
 
