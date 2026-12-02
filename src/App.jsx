@@ -4781,6 +4781,17 @@ function Balcao({ membros, planos, acessos, pagamentosPendentes, dadosGinasio, c
                 <input type="date" value={dataInicioEscolhida} onChange={(e) => setDataInicioEscolhida(e.target.value)}
                   className="w-full mt-1 px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-600 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-tema-200" />
                 <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Se pagou hoje mas o plano só começa noutro dia, muda esta data.</p>
+                {diasParaVencer !== null && diasParaVencer < 0 && membroSelecionado.estado !== "pausada" && !planos.find((p) => p.nome === planoEscolhido)?.entradas && (
+                  <label className="flex items-start gap-2 mt-2 text-sm rounded-lg bg-red-50 dark:bg-red-900/20 ring-1 ring-red-200 dark:ring-red-800 p-2.5 text-red-700 dark:text-red-300">
+                    <input type="checkbox" className="mt-0.5"
+                      checked={dataInicioEscolhida === membroSelecionado.vencimento}
+                      onChange={(e) => setDataInicioEscolhida(e.target.checked ? membroSelecionado.vencimento : hojeStr)} />
+                    <span>
+                      <strong>Descontar os dias em dívida (−{-diasParaVencer} dia{diasParaVencer === -1 ? "" : "s"})</strong>
+                      <span className="block text-xs opacity-80">O novo período conta a partir de {membroSelecionado.vencimento.split("-").reverse().join("/")}, por isso o atleta recebe menos {-diasParaVencer} dia{diasParaVencer === -1 ? "" : "s"} de treino.</span>
+                    </span>
+                  </label>
+                )}
               </div>
               <label className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
                 <input type="checkbox" checked={semPagamentoAgoraBalcao} onChange={(e) => setSemPagamentoAgoraBalcao(e.target.checked)} />
@@ -8171,6 +8182,17 @@ function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovac
                               Se pagou hoje mas o plano só começa noutro dia (inclusive dias já passados), muda esta data.
                             </span>
                           </div>
+                          {dias !== null && dias < 0 && m.estado !== "pausada" && !planos.find((p) => p.nome === novoPlano)?.entradas && (
+                            <label className="flex items-start gap-2 mb-2 text-xs rounded-lg bg-red-50 dark:bg-red-900/20 ring-1 ring-red-200 dark:ring-red-800 p-2 text-red-700 dark:text-red-300">
+                              <input type="checkbox" className="mt-0.5"
+                                checked={dataInicio === m.vencimento}
+                                onChange={(e) => setDataInicio(e.target.checked ? m.vencimento : dataLocalISO(new Date()))} />
+                              <span>
+                                <strong>Descontar os dias em dívida (−{-dias} dia{dias === -1 ? "" : "s"})</strong>
+                                {" "}— o novo período conta a partir de {m.vencimento.split("-").reverse().join("/")}.
+                              </span>
+                            </label>
+                          )}
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             <label className="text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
                               <input type="checkbox" checked={semPagamentoAgora} onChange={(e) => setSemPagamentoAgora(e.target.checked)} />
