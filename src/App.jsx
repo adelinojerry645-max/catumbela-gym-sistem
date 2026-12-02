@@ -91,6 +91,15 @@ const dataLocalISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padSt
 // pagamento: 7 dias = 7 dias de treino). O último dia de treino é o dia anterior.
 // "Ativo" na ficha pode estar desatualizado (ex.: ficou "ativo" mas a data já
 // passou). Para deixar entrar, conta também a data de hoje.
+// Dias "a crédito": dias em que a recepção deixou o atleta entrar sem a
+// mensalidade em dia (ele disse que paga depois). Ficam como dias NEGATIVOS até
+// ele pagar; ao renovar, descontam-se do novo período.
+const diasEmDivida = (membro, acessos) => {
+  if (!membro) return 0;
+  const dias = new Set();
+  (acessos || []).forEach((a) => { if (a && a.numero === membro.numero && a.diaEmDivida && !a.diaDividaPago) dias.add(a.data); });
+  return dias.size;
+};
 const membroEmDia = (m) => !!m && m.estado === "ativo" && (!m.vencimento || m.vencimento > dataLocalISO(new Date()));
 
 // Planos por ENTRADAS (ex.: "Semanal 3 entradas"): o plano tem o campo
@@ -4273,6 +4282,7 @@ function Balcao({ membros, planos, acessos, pagamentosPendentes, dadosGinasio, c
   const [metodoEscolhido, setMetodoEscolhido] = useState("dinheiro");
   const [contaBancariaEscolhida, setContaBancariaEscolhida] = useState("");
   const [dataInicioEscolhida, setDataInicioEscolhida] = useState("");
+  const [semDescontoPara, setSemDescontoPara] = useState(null); // id do membro a quem NÃO se descontam os dias em dívida
   const [semPagamentoAgoraBalcao, setSemPagamentoAgoraBalcao] = useState(false);
   const [permitirExcecao, setPermitirExcecao] = useState(false);
   const [ultimaAcao, setUltimaAcao] = useState(null); // { texto, desfazer }
@@ -4390,7 +4400,9 @@ function Balcao({ membros, planos, acessos, pagamentosPendentes, dadosGinasio, c
       const documento = await onAtualizarSubscricao(
         membroSelecionado.id, planoEscolhido, dataInicioEscolhida || hojeStr,
         semPagamentoAgoraBalcao ? null : metodoEscolhido,
-        semPagamentoAgoraBalcao ? null : contaBancariaEscolhida
+        semPagamentoAgoraBalcao ? null : contaBancariaEscolhida,
+        undefined,
+        semDescontoPara === membroSelecionado.id ? 0 : diasEmDividaBalcao
       );
       const plano = planos.find((p) => p.nome === planoEscolhido);
       const membroAtualizado = { ...membroSelecionado, plano: planoEscolhido, estado: "ativo" };
@@ -4414,7 +4426,7 @@ function Balcao({ membros, planos, acessos, pagamentosPendentes, dadosGinasio, c
   };
 
   const fazerEntrada = () => {
-    const acesso = onRegistarEntrada(membroSelecionado);
+    const acesso = onRegistarEntrada(membroSelecionado, { emDivida: permitirExcecao && (!membroEmDia(membroSelecionado) || semEntradas) });
     setUltimaAcao({
       texto: `Entrada registada — ${membroSelecionado.nome}`,
       desfazer: () => { onDesfazerEntrada(acesso.id); setUltimaAcao(null); voltarAoInicio(); },
@@ -4487,6 +4499,7 @@ function Balcao({ membros, planos, acessos, pagamentosPendentes, dadosGinasio, c
   // Plano por entradas: quantas já usou e se já esgotou.
   const entradasInfo = infoEntradas(membroSelecionado, planos, acessos);
   const semEntradas = !!entradasInfo?.semEntradas;
+  const diasEmDividaBalcao = diasEmDivida(membroSelecionado, acessos);
 
   return (
     <div className="space-y-4">
@@ -4781,14 +4794,14 @@ function Balcao({ membros, planos, acessos, pagamentosPendentes, dadosGinasio, c
                 <input type="date" value={dataInicioEscolhida} onChange={(e) => setDataInicioEscolhida(e.target.value)}
                   className="w-full mt-1 px-3 py-2.5 rounded-lg border border-slate-200 dark:border-slate-600 dark:bg-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-tema-200" />
                 <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Se pagou hoje mas o plano só começa noutro dia, muda esta data.</p>
-                {diasParaVencer !== null && diasParaVencer < 0 && membroSelecionado.estado !== "pausada" && !planos.find((p) => p.nome === planoEscolhido)?.entradas && (
+                {diasEmDividaBalcao > 0 && !planos.find((p) => p.nome === planoEscolhido)?.entradas && (
                   <label className="flex items-start gap-2 mt-2 text-sm rounded-lg bg-red-50 dark:bg-red-900/20 ring-1 ring-red-200 dark:ring-red-800 p-2.5 text-red-700 dark:text-red-300">
                     <input type="checkbox" className="mt-0.5"
-                      checked={dataInicioEscolhida === membroSelecionado.vencimento}
-                      onChange={(e) => setDataInicioEscolhida(e.target.checked ? membroSelecionado.vencimento : hojeStr)} />
+                      checked={semDescontoPara !== membroSelecionado.id}
+                      onChange={(e) => setSemDescontoPara(e.target.checked ? null : membroSelecionado.id)} />
                     <span>
-                      <strong>Descontar os dias em dívida (−{-diasParaVencer} dia{diasParaVencer === -1 ? "" : "s"})</strong>
-                      <span className="block text-xs opacity-80">O novo período conta a partir de {membroSelecionado.vencimento.split("-").reverse().join("/")}, por isso o atleta recebe menos {-diasParaVencer} dia{diasParaVencer === -1 ? "" : "s"} de treino.</span>
+                      <strong>Descontar os dias em dívida (−{diasEmDividaBalcao} dia{diasEmDividaBalcao === 1 ? "" : "s"})</strong>
+                      <span className="block text-xs opacity-80">Estes são os dias em que entrou sem pagar. O novo período fica com menos {diasEmDividaBalcao} dia{diasEmDividaBalcao === 1 ? "" : "s"}.</span>
                     </span>
                   </label>
                 )}
@@ -4844,13 +4857,14 @@ function Balcao({ membros, planos, acessos, pagamentosPendentes, dadosGinasio, c
                   : membroEmDia(membroSelecionado)
                     ? `Já usou as ${entradasInfo.limite} entradas deste plano. Para voltar a treinar, tem de renovar (ou paga um dia extra).`
                     : "A mensalidade deste atleta está vencida."}
+                {diasEmDividaBalcao > 0 && <strong className="block text-red-600 dark:text-red-400 mt-1">⚠ Já tem {diasEmDividaBalcao} dia{diasEmDividaBalcao === 1 ? "" : "s"} em dívida (entrou sem pagar).</strong>}
               </p>
               <button onClick={() => { aConfirmarSubscricaoRef.current = false; setASubscrever(true); }} className="w-full bg-tema-500 text-white font-semibold py-3 rounded-lg">
                 Subscrever / renovar agora
               </button>
               <label className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
                 <input type="checkbox" checked={permitirExcecao} onChange={(e) => setPermitirExcecao(e.target.checked)} />
-                Permitir entrada mesmo assim, excecionalmente
+                Permitir entrada mesmo assim (paga depois — fica 1 dia em dívida)
               </label>
               {permitirExcecao && (
                 <button onClick={fazerEntrada} className="w-full bg-amber-500 hover:bg-amber-600 text-white font-semibold py-3 rounded-lg">
@@ -5390,7 +5404,7 @@ function ControloAcessos({ membros, planos, acessos, onRegistarEntrada, onRegist
                 <button
                   disabled={!podeEntrar}
                   onClick={() => {
-                    onRegistarEntrada(encontrado);
+                    onRegistarEntrada(encontrado, { emDivida: !membroEmDia(encontrado) || semEntradas });
                     setEncontrado(null);
                     setQuery("");
                     setPermitirExcecao(false);
@@ -7918,12 +7932,13 @@ function AvisarAVencer({ membros, dadosGinasio, avisosEnviados, onMarcarEnviado 
   );
 }
 
-function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovacao, onPausar, onRetomar, onCancelarPausa, perfil, dadosGinasio, historicoSubscricoes, onDarDias, avisosEnviados, onMarcarEnviado }) {
+function Subscricoes({ acessos = [], membros, planos, onAtualizarSubscricao, onCancelarRenovacao, onPausar, onRetomar, onCancelarPausa, perfil, dadosGinasio, historicoSubscricoes, onDarDias, avisosEnviados, onMarcarEnviado }) {
   const [aVerHistorico, setAVerHistorico] = useState(null); // membro selecionado
   const [diasParaId, setDiasParaId] = useState(null); // atleta a quem se está a dar dias
   const [editandoId, setEditandoId] = useState(null);
   const [novoPlano, setNovoPlano] = useState("");
   const [dataInicio, setDataInicio] = useState("");
+  const [descontarDivida, setDescontarDivida] = useState(true);
   const [metodoPagamento, setMetodoPagamento] = useState("dinheiro");
   const [contaBancariaId, setContaBancariaId] = useState("");
   const [semPagamentoAgora, setSemPagamentoAgora] = useState(false);
@@ -7981,6 +7996,7 @@ function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovac
     // pessoa mexer manualmente, e confirmar sem mexer não gerava nada.
     setNovoPlano(membro.plano || planos[0]?.nome || "");
     setDataInicio(dataLocalISO(new Date()));
+    setDescontarDivida(true);
     setMetodoPagamento("dinheiro");
     setContaBancariaId("");
     setSemPagamentoAgora(false);
@@ -8025,7 +8041,8 @@ function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovac
         membro.id, novoPlano, dataInicio,
         semPagamentoAgora ? null : metodoPagamento,
         semPagamentoAgora ? null : contaBancariaId,
-        divisaoPagamento
+        divisaoPagamento,
+        descontarDivida ? diasEmDivida(membro, acessos) : 0
       );
       setUltimoRecibo(documento);
       setUltimoPlanoConfirmado(novoPlano);
@@ -8096,6 +8113,7 @@ function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovac
               {grupo.lista.map((m) => {
                 const plano = planos.find((p) => p.nome === m.plano);
                 const dias = diasRestantes(m.vencimento);
+                const diasEmDiv = diasEmDivida(m, acessos);
                 const aEditar = editandoId === m.id;
                 return (
                   <React.Fragment key={m.id}>
@@ -8114,7 +8132,7 @@ function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovac
                       <td className="py-2.5 text-slate-600 dark:text-slate-300">{kz(plano?.preco || 0)}</td>
                       <td className="py-2.5 text-slate-600 dark:text-slate-300">
                         {m.vencimento ? ultimoDiaDeTreino(m.vencimento) : <span className="text-slate-400 dark:text-slate-500 italic">Sem subscrição</span>} {dias !== null && dias >= 0 && dias <= 5 && <span className="text-amber-500 text-xs ml-1">({dias}d)</span>}
-                        {dias !== null && dias < 0 && m.estado !== "pausada" && <span className="text-red-600 dark:text-red-400 text-xs font-bold ml-1" title={`Está em dívida há ${-dias} dia${dias === -1 ? "" : "s"}`}>(−{-dias}d)</span>}
+                        {diasEmDiv > 0 && <span className="text-red-600 dark:text-red-400 text-xs font-bold ml-1" title={`Entrou ${diasEmDiv} dia${diasEmDiv === 1 ? "" : "s"} sem pagar (a pagar depois)`}>(−{diasEmDiv}d)</span>}
                       </td>
                       <td className="py-2.5"><Pill estado={m.estado} /></td>
                       <td className="py-2.5 text-right">
@@ -8182,14 +8200,12 @@ function Subscricoes({ membros, planos, onAtualizarSubscricao, onCancelarRenovac
                               Se pagou hoje mas o plano só começa noutro dia (inclusive dias já passados), muda esta data.
                             </span>
                           </div>
-                          {dias !== null && dias < 0 && m.estado !== "pausada" && !planos.find((p) => p.nome === novoPlano)?.entradas && (
+                          {diasEmDiv > 0 && !planos.find((p) => p.nome === novoPlano)?.entradas && (
                             <label className="flex items-start gap-2 mb-2 text-xs rounded-lg bg-red-50 dark:bg-red-900/20 ring-1 ring-red-200 dark:ring-red-800 p-2 text-red-700 dark:text-red-300">
-                              <input type="checkbox" className="mt-0.5"
-                                checked={dataInicio === m.vencimento}
-                                onChange={(e) => setDataInicio(e.target.checked ? m.vencimento : dataLocalISO(new Date()))} />
+                              <input type="checkbox" className="mt-0.5" checked={descontarDivida} onChange={(e) => setDescontarDivida(e.target.checked)} />
                               <span>
-                                <strong>Descontar os dias em dívida (−{-dias} dia{dias === -1 ? "" : "s"})</strong>
-                                {" "}— o novo período conta a partir de {m.vencimento.split("-").reverse().join("/")}.
+                                <strong>Descontar os dias em dívida (−{diasEmDiv} dia{diasEmDiv === 1 ? "" : "s"})</strong>
+                                {" "}— dias em que entrou sem pagar. O novo período fica com menos {diasEmDiv} dia{diasEmDiv === 1 ? "" : "s"}.
                               </span>
                             </label>
                           )}
@@ -18731,7 +18747,8 @@ export default function CatumbelaGymApp() {
     // Estende a partir do vencimento atual (se ainda não passou) ou de hoje —
     // a mesma regra usada em Subscrições, para nunca "perder" dias já pagos.
     const base = !plano?.entradas && new Date(pendente.membro.vencimento) > new Date() ? new Date(pendente.membro.vencimento) : new Date();
-    base.setDate(base.getDate() + (plano ? plano.duracaoDias : 30));
+    const descontadosAprov = !plano?.entradas ? liquidarDiasEmDivida(pendente.membro, null) : 0;
+    base.setDate(base.getDate() + (plano ? plano.duracaoDias : 30) - descontadosAprov);
     const novoVencimento = dataLocalISO(base);
     const hojeStr = dataLocalISO(new Date());
     // Se este pagamento incluir a taxa de inscrição (típico de quem se
@@ -18816,7 +18833,18 @@ export default function CatumbelaGymApp() {
   // subscrição fica sempre ligada à parte financeira (numeração, histórico
   // de documentos, e a receita conta nos relatórios/lucro), nunca só a
   // atualizar os dados do membro sem deixar rasto do pagamento.
-  const atualizarSubscricao = async (membroId, novoPlanoNome, dataInicio, metodo, contaBancariaId, divisaoPagamento) => {
+  // Marca como "pagos" os dias em dívida deste atleta (entradas a crédito) e
+  // devolve quantos eram. Usado sempre que ele paga/renova.
+  const liquidarDiasEmDivida = (membro, recibo) => {
+    const n = diasEmDivida(membro, acessos);
+    if (n > 0) {
+      const hojeLiq = dataLocalISO(new Date());
+      setAcessos((atual) => atual.map((a) => (a && a.numero === membro.numero && a.diaEmDivida && !a.diaDividaPago ? { ...a, diaDividaPago: true, diaDividaPagoEm: hojeLiq, diaDividaRecibo: recibo || null } : a)));
+    }
+    return n;
+  };
+
+  const atualizarSubscricao = async (membroId, novoPlanoNome, dataInicio, metodo, contaBancariaId, divisaoPagamento, diasDescontar = 0) => {
     const membro = membros.find((m) => m.id === membroId);
     if (!membro) return null;
     const plano = planos.find((p) => p.nome === novoPlanoNome);
@@ -18828,7 +18856,9 @@ export default function CatumbelaGymApp() {
       return null;
     }
     const base = new Date((dataInicio || dataLocalISO(new Date())) + "T00:00:00");
-    base.setDate(base.getDate() + plano.duracaoDias);
+    // Dias em dívida (entradas a crédito) descontam-se do novo período.
+    const descontados = !plano.entradas ? Math.max(0, Number(diasDescontar) || 0) : 0;
+    base.setDate(base.getDate() + plano.duracaoDias - descontados);
     const novoVencimento = dataLocalISO(base);
     const hojeStr = dataLocalISO(new Date());
     let documento = null;
@@ -18868,9 +18898,10 @@ export default function CatumbelaGymApp() {
         };
       })
     );
+    if (descontados > 0) liquidarDiasEmDivida(membro, documento?.numero);
     registarAuditoria(
       "Atualizou subscrição",
-      `${membro.nome} — ${novoPlanoNome}, início ${dataInicio}, vence ${novoVencimento}${documento ? ` · Recibo ${documento.numero}` : " · sem recibo"}`
+      `${membro.nome} — ${novoPlanoNome}, início ${dataInicio}, vence ${novoVencimento}${descontados > 0 ? ` · descontados ${descontados} dia(s) em dívida` : ""}${documento ? ` · Recibo ${documento.numero}` : " · sem recibo"}`
     );
     registarHistoricoSubscricao(membro, {
       acao: membro.plano ? "renovacao" : "subscricao",
@@ -18899,7 +18930,8 @@ export default function CatumbelaGymApp() {
     const base = new Date(baseTexto + "T00:00:00");
     // mesesPagos multiplica a duração do plano — pagar 3 meses de uma vez
     // avança o vencimento em 3× a duração normal, não só 1 mês.
-    base.setDate(base.getDate() + plano.duracaoDias * mesesPagos);
+    const descontadosRecibo = !plano.entradas ? liquidarDiasEmDivida(membro, numeroRecibo) : 0;
+    base.setDate(base.getDate() + plano.duracaoDias * mesesPagos - descontadosRecibo);
     const novoVencimento = dataLocalISO(base);
     setMembros((atual) =>
       atual.map((m) => {
@@ -19756,7 +19788,7 @@ export default function CatumbelaGymApp() {
     ]);
   };
 
-  const registarEntrada = (membro) => {
+  const registarEntrada = (membro, opcoes) => {
     const agora = new Date();
     const novoAcesso = {
       id: gerarIdUnico(),
@@ -19766,12 +19798,14 @@ export default function CatumbelaGymApp() {
       data: dataLocalISO(agora),
       entrada: agora.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }),
       saida: null,
+      // Entrada deixada passar pela recepção sem a mensalidade em dia: conta como dia em dívida.
+      ...(opcoes && opcoes.emDivida ? { diaEmDivida: true } : {}),
     };
     // Gravação atómica — importante aqui, porque pode haver vários atletas a
     // fazer check-in sozinhos (auto check-in) quase ao mesmo segundo, ex.: à
     // hora de ponta.
     adicionarAcessoSeguro(novoAcesso);
-    registarAuditoria("Registou entrada", `${membro.nome} — ${membro.numero}`);
+    registarAuditoria(opcoes && opcoes.emDivida ? "Registou entrada a crédito (dia em dívida)" : "Registou entrada", `${membro.nome} — ${membro.numero}`);
     return novoAcesso;
   };
 
@@ -20238,7 +20272,7 @@ export default function CatumbelaGymApp() {
             <PersonalTrainers trainers={trainers} membros={membros} onAdd={adicionarTrainer} onRemove={removerTrainer} onAtribuirAluno={atribuirAluno} podeGerir={perfil === "administrador"} avaliacoesTrainer={avaliacoesTrainer} />
           )}
           {telaAtual === "subscricoes" && (
-            <Subscricoes membros={membros} planos={planos} onAtualizarSubscricao={atualizarSubscricao} onCancelarRenovacao={cancelarRenovacao} onPausar={pausarSubscricao} onRetomar={retomarSubscricao} onCancelarPausa={cancelarPausa} perfil={perfil} dadosGinasio={dadosGinasio} historicoSubscricoes={historicoSubscricoes} onDarDias={darDiasAoMembro} avisosEnviados={avisosEnviados} onMarcarEnviado={marcarAvisoEnviado} />
+            <Subscricoes acessos={acessos} membros={membros} planos={planos} onAtualizarSubscricao={atualizarSubscricao} onCancelarRenovacao={cancelarRenovacao} onPausar={pausarSubscricao} onRetomar={retomarSubscricao} onCancelarPausa={cancelarPausa} perfil={perfil} dadosGinasio={dadosGinasio} historicoSubscricoes={historicoSubscricoes} onDarDias={darDiasAoMembro} avisosEnviados={avisosEnviados} onMarcarEnviado={marcarAvisoEnviado} />
           )}
           {telaAtual === "pagamentos" && (
             <Pagamentos dadosGinasio={dadosGinasio} onRegistarAvulso={registarPagamentoAvulso} faturas={faturas} />
