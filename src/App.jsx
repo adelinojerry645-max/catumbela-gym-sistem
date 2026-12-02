@@ -9,7 +9,7 @@ import {
   Building2, Landmark, Smartphone, ImagePlus, RefreshCw, ToggleLeft, ToggleRight, RotateCcw,
   PlayCircle, PauseCircle, MessageSquare, Send, ChevronRight, ScanLine, Clock, Printer, Calendar, Megaphone, Award, Wrench, Cake, Star, Target, Download, Palette,
 } from "lucide-react";
-import { lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico, lerRecuperaveisDasCopias } from "./lib/estadoApp";
+import { lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico, lerRecuperaveisDasCopias, esperaPorTravao, horarioFechado, repouso, FECHA_AS, ABRE_AS } from "./lib/estadoApp";
 import { QRCodeSVG } from "./lib/QRCodeSVG.jsx";
 import { prepararCorrida, gerarVideo, gerarCartaz, entregarFicheiro, videoSuportado } from "./videoAtleta.js";
 import { FOTOS_PLANOS, fotoDoPlano, PainelDono, ContasAPagar, ConfigPaginaPublica, EnviarPaginaPublica, contasUrgentes, maisUmMes, OpinioesAdmin, AlertasEstranhos, PontoEquilibrio, ComissoesPersonal, DesafiosMes } from "./extras.jsx";
@@ -1026,7 +1026,16 @@ function usePersistente(chave, valorInicial, setStatusSync) {
     gravacaoPendente.current = true;
 
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => {
+    const executarEnvio = () => {
+      // Travão: se esta lista já foi gravada demasiadas vezes nos últimos
+      // minutos (sinal de um ciclo entre aparelhos), espera um pouco. Nada se
+      // perde: os dados ficam guardados aqui e vai sempre a versão mais recente.
+      const espera = esperaPorTravao(PREFIXO_COLECAO_TESTE + chave);
+      if (espera > 0) {
+        console.warn(`Travão: "${chave}" gravada vezes demais — a esperar ${Math.round(espera / 1000)} s.`);
+        timeoutRef.current = setTimeout(executarEnvio, espera);
+        return;
+      }
       // Usa SEMPRE o valor mais recente (e não o do momento em que isto foi
       // agendado), e este agendamento nunca é cancelado por outra mudança
       // que chegue logo a seguir — antes, uma "saída" registada mesmo antes
@@ -1143,7 +1152,7 @@ function usePersistente(chave, valorInicial, setStatusSync) {
             let baseRemota = remotoLido;
             let data = dataBase;
             let conflitoExtra = false;
-            for (let tentativa = 0; tentativa < 10; tentativa++) {
+            for (let tentativa = 0; tentativa < 6; tentativa++) {
               if (tentativa > 0) await new Promise((resolve) => setTimeout(resolve, 80 + Math.random() * 320));
               const r = await gravarColecaoSeAtual(nome, candidato, data);
               if (r.ok) return { candidato, dataGravada: r.atualizado_em, conflitoExtra };
@@ -1188,7 +1197,8 @@ function usePersistente(chave, valorInicial, setStatusSync) {
               terminarEnvio();
             });
         });
-    }, 800);
+    };
+    timeoutRef.current = setTimeout(executarEnvio, 800);
     // (sem "limpeza" do agendamento de propósito — ver o comentário acima)
   }, [chave, valor]);
 
@@ -11984,6 +11994,7 @@ function useAtualizacaoAutomatica() {
       document.body.appendChild(aviso);
     };
     const verificar = async () => {
+      if (repouso.ativo) return; // fora do horário do ginásio: não consulta
       try {
         const r = await fetch(`/index.html?v=${Date.now()}`, { cache: "no-store" });
         if (!r.ok) return;
@@ -16877,6 +16888,20 @@ export default function CatumbelaGymApp() {
   const [mostrarPrivacidadeApp, setMostrarPrivacidadeApp] = useState(false);
   const [autenticado, setAutenticado] = useLocalOnly("autenticado", false);
   const [perfil, setPerfil] = useLocalOnly("perfil", null);
+  // Horário do ginásio: fechado das 21:20 às 05:40 (hora de Angola). Nesse período
+  // a receção vê o ecrã "Ginásio fechado" e o aparelho deixa de consultar o
+  // servidor sozinho (poupa dados). O administrador pode sempre trabalhar.
+  const [foraDeHorario, setForaDeHorario] = useState(() => horarioFechado());
+  useEffect(() => {
+    const t = setInterval(() => setForaDeHorario(horarioFechado()), 20000);
+    return () => clearInterval(t);
+  }, []);
+  repouso.ativo = foraDeHorario && perfil !== "administrador";
+  const repousoAnterior = useRef(repouso.ativo);
+  useEffect(() => {
+    if (repousoAnterior.current && !repouso.ativo) window.dispatchEvent(new CustomEvent("catumbela:reabriu"));
+    repousoAnterior.current = repouso.ativo;
+  }, [foraDeHorario, perfil]);
   const [contaAtual, setContaAtual] = useLocalOnly("contaAtual", null);
   // Identifica ESTE dispositivo/separador de forma única — usado para saber
   // se a sessão aqui ainda é a "oficial" da conta ou se foi substituída por
@@ -17061,6 +17086,7 @@ export default function CatumbelaGymApp() {
   useEffect(() => {
     if (!autenticado || !contaAtual) return undefined;
     const registar = () => {
+      if (repouso.ativo) return; // fora do horário do ginásio: não grava o "batimento"
       const agoraIso = new Date().toISOString();
       setDispositivos((atual) => {
         const base = atual && typeof atual === "object" && !Array.isArray(atual) ? atual : {};
@@ -17762,6 +17788,26 @@ export default function CatumbelaGymApp() {
           avisoSessaoEncerrada={avisoSessaoEncerrada}
         />
       </>
+    );
+  }
+
+  // Fora do horário do ginásio (21:20 às 05:40): só o administrador continua.
+  if (foraDeHorario && perfil !== "administrador") {
+    const hh = (m) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-900 p-6 text-center">
+        <div className="max-w-sm w-full bg-white rounded-2xl p-8 shadow-2xl">
+          {dadosGinasio?.logo && <img src={dadosGinasio.logo} alt="Logótipo" className="h-12 mx-auto mb-4" />}
+          <p className="text-4xl mb-2">🌙</p>
+          <h1 className="text-xl font-extrabold text-slate-900 mb-2">Ginásio fechado</h1>
+          <p className="text-slate-600 text-sm mb-1">O sistema descansa das {hh(FECHA_AS)} às {hh(ABRE_AS)}.</p>
+          <p className="text-slate-600 text-sm mb-5">Abre outra vez às <strong>{hh(ABRE_AS)}</strong>. Os dados estão guardados.</p>
+          <button onClick={() => { setAutenticado(false); setPerfil(null); setContaAtual(null); }} className="w-full rounded-xl ring-1 ring-slate-300 text-slate-700 font-semibold py-2.5">
+            Sair
+          </button>
+          <p className="text-[11px] text-slate-400 mt-4">Administrador: saia e entre com a conta de administrador para trabalhar fora de horas.</p>
+        </div>
+      </div>
     );
   }
 

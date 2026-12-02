@@ -67,6 +67,7 @@ export async function gravarColecao(chave, valor) {
 // Supabase, volta ao método normal. Ver "gravar_colecao_se_atual" em
 // supabase-estado-app.sql.
 export async function gravarColecaoSeAtual(chave, valor, dataEsperada) {
+  registarTentativaGravacao(chave);
   const agora = new Date().toISOString();
   const { data, error } = await supabase.rpc("gravar_colecao_se_atual", {
     p_chave: chave,
@@ -114,6 +115,45 @@ function atrasoDeBusca(chave) {
   return ATRASO_BUSCA_MS;
 }
 
+
+// ───────── Travão contra ciclos de gravação/leitura ─────────
+// Um aparelho com a página aberta numa versão desencontrada pode entrar num
+// "pingue-pongue" com outro: cada um grava, o outro lê tudo e grava de volta,
+// sem parar (foi o que gastou o tráfego do Supabase a 1 de Dezembro: ~1 500
+// gravações e ~2 900 leituras numa só hora, de um só computador). Aqui conta-se
+// quantas vezes cada lista foi gravada nos últimos 10 minutos; se passar do
+// normal, as gravações seguintes esperam. Nada se perde: os dados ficam
+// guardados no aparelho e a gravação seguinte envia sempre a versão mais recente.
+const registoGravacoes = {};
+const nomeSemTeste = (chave) => String(chave).replace(/^teste_/, "");
+export function registarTentativaGravacao(chave) {
+  const n = nomeSemTeste(chave);
+  (registoGravacoes[n] = registoGravacoes[n] || []).push(Date.now());
+}
+// Devolve quantos ms esta lista deve esperar antes de gravar outra vez (0 = pode).
+export function esperaPorTravao(chave) {
+  const n = nomeSemTeste(chave);
+  const agora = Date.now();
+  const lista = (registoGravacoes[n] = (registoGravacoes[n] || []).filter((t) => agora - t < 10 * 60 * 1000));
+  const limite = n === "acessos" ? 60 : 15; // tentativas em 10 minutos
+  const pausa = n === "acessos" ? 60 * 1000 : 3 * 60 * 1000;
+  if (lista.length < limite) return 0;
+  return Math.max(0, lista[lista.length - 1] + pausa - agora);
+}
+
+// ───────── Horário do ginásio ─────────
+// Das 21:20 às 05:40 (hora de Angola, UTC+1, sem hora de verão) o ginásio está
+// fechado: os aparelhos da receção deixam de consultar o servidor sozinhos.
+export const FECHA_AS = 21 * 60 + 20;
+export const ABRE_AS = 5 * 60 + 40;
+export function horarioFechado(agoraMs = Date.now()) {
+  const d = new Date(agoraMs + 60 * 60 * 1000);
+  const min = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return min >= FECHA_AS || min < ABRE_AS;
+}
+// Estado partilhado: true enquanto este aparelho deve estar "em repouso".
+export const repouso = { ativo: false };
+
 export function subscreverColecao(chave, aoAlterar) {
   let temporizador = null;
   let ultimaDataVista = null;
@@ -125,6 +165,8 @@ export function subscreverColecao(chave, aoAlterar) {
     // Aparelho com o ecrã apagado / separador escondido: não descarrega agora
     // (poupa tráfego); fá-lo quando voltarem a abrir.
     if (typeof document !== "undefined" && document.hidden) { pendenteOculto = true; return; }
+    // Fora do horário do ginásio: não consulta; fá-lo quando reabrir.
+    if (repouso.ativo) { pendenteOculto = true; return; }
     try {
       // Pergunta primeiro só pela data (pedido minúsculo): se não há nada mais
       // novo do que o que já vimos, não descarrega a lista inteira.
@@ -163,13 +205,19 @@ export function subscreverColecao(chave, aoAlterar) {
     )
     .subscribe();
   const aoVoltar = () => {
-    if (!document.hidden && pendenteOculto && !desligado) { pendenteOculto = false; buscar(); }
+    if (!document.hidden && !repouso.ativo && pendenteOculto && !desligado) { pendenteOculto = false; buscar(); }
   };
-  if (typeof document !== "undefined") document.addEventListener("visibilitychange", aoVoltar);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", aoVoltar);
+    window.addEventListener("catumbela:reabriu", aoVoltar);
+  }
   canal.__parar = () => {
     desligado = true;
     if (temporizador) clearTimeout(temporizador);
-    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", aoVoltar);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", aoVoltar);
+      window.removeEventListener("catumbela:reabriu", aoVoltar);
+    }
   };
   return canal;
 }
