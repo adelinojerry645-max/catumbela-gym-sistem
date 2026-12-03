@@ -10686,6 +10686,65 @@ function DarDiasForm({ membro, perfil, limiteAjuste, onConfirmar, onFechar, dias
 // soma ao vencimento exatamente os dias que ele faltou, para ele se manter
 // ativo. Os dias em falta contam desde a última visita OU desde a última
 // reposição (o que for mais recente), para nunca repor duas vezes a mesma falta.
+// Lista de todos os atletas com dias em dívida (entraram sem pagar, a recepção deixou).
+function DiasEmDividaLista({ membros, acessos, dadosGinasio }) {
+  const nomeGinasio = dadosGinasio?.nome || "Catumbela Gym";
+  const dmy = (iso) => String(iso).split("-").reverse().slice(0, 2).join("/");
+  const linhas = useMemo(() => {
+    const porNumero = new Map();
+    (acessos || []).forEach((a) => {
+      if (!a || !a.numero || !a.diaEmDivida || a.diaDividaPago) return;
+      if (!porNumero.has(a.numero)) porNumero.set(a.numero, new Set());
+      porNumero.get(a.numero).add(a.data);
+    });
+    const lista = [];
+    (membros || []).forEach((m) => {
+      const dias = porNumero.get(m.numero);
+      if (dias && dias.size > 0) lista.push({ membro: m, dias: [...dias].sort() });
+    });
+    lista.sort((a, b) => b.dias.length - a.dias.length || String(a.membro.nome).localeCompare(String(b.membro.nome)));
+    return lista;
+  }, [membros, acessos]);
+  const totalDias = linhas.reduce((t, l) => t + l.dias.length, 0);
+  const msg = (l) => `Olá ${String(l.membro.nome || "").split(" ")[0]}, tem ${l.dias.length} dia${l.dias.length === 1 ? "" : "s"} em dívida no ${nomeGinasio} (${l.dias.map(dmy).join(", ")}). Passe na receção para pagar a sua mensalidade. Obrigado! 💪`;
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Dias em dívida</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Atletas que entraram sem pagar (a recepção deixou entrar). Quando pagarem, estes dias descontam-se no novo período.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-3 max-w-md">
+        <div className="rounded-xl bg-red-50 dark:bg-red-900/20 p-3 text-center"><p className="text-2xl font-extrabold text-red-700 dark:text-red-300">{linhas.length}</p><p className="text-xs text-slate-500">atletas</p></div>
+        <div className="rounded-xl bg-red-50 dark:bg-red-900/20 p-3 text-center"><p className="text-2xl font-extrabold text-red-700 dark:text-red-300">−{totalDias}</p><p className="text-xs text-slate-500">dias em dívida</p></div>
+      </div>
+      {linhas.length === 0 ? (
+        <p className="text-sm text-slate-400">Ninguém tem dias em dívida neste momento.</p>
+      ) : (
+        <div className="space-y-2">
+          {linhas.map((l) => (
+            <div key={l.membro.id} className="rounded-xl ring-1 ring-slate-200 dark:ring-slate-700 bg-white dark:bg-slate-800 p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-semibold text-slate-900 dark:text-slate-100">
+                  {l.membro.nome} <span className="text-xs font-normal text-slate-400">{l.membro.numero}</span>
+                  <span className="ml-2 text-red-600 dark:text-red-400 text-sm font-bold">(−{l.dias.length}d)</span>
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Dias: {l.dias.map(dmy).join(", ")}{l.membro.telefone ? ` · ${l.membro.telefone}` : ""}</p>
+              </div>
+              {l.membro.telefone && (
+                <a href={linkWhatsApp(l.membro.telefone, msg(l))} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2">
+                  <MessageSquare size={13} /> Lembrar de pagar
+                </a>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function AtletasEmFalta({ membros, acessos, ajustesDias, perfil, dadosGinasio, onDarDias, avisosEnviados, onMarcarEnviado }) {
   const [limiarFalta, setLimiarFalta] = useState(3);
   const [aReporId, setAReporId] = useState(null);
@@ -16242,6 +16301,7 @@ const MENU_ADMIN = [
     itens: [
       { id: "subscricoes", label: "Subscrições", icon: ClipboardList },
       { id: "atletas-em-falta", label: "Atletas em Falta", icon: AlertTriangle },
+      { id: "dias-divida", label: "Dias em Dívida", icon: AlertTriangle },
       { id: "controlo-dias", label: "Controlo de Dias", icon: Calendar },
       { id: "pagamentos", label: "Pagamentos", icon: CreditCard },
       { id: "aprovacao", label: "Aprovação de Pagamentos", icon: ShieldCheck },
@@ -16317,6 +16377,7 @@ const MENU_RECEPCAO = [
       { id: "membros", label: "Membros", icon: Users },
       { id: "subscricoes", label: "Subscrições", icon: ClipboardList },
       { id: "atletas-em-falta", label: "Atletas em Falta", icon: AlertTriangle },
+      { id: "dias-divida", label: "Dias em Dívida", icon: AlertTriangle },
       { id: "pagamentos", label: "Pagamentos", icon: CreditCard },
       { id: "aprovacao", label: "Aprovação de Pagamentos", icon: ShieldCheck },
       { id: "faturacao", label: "Faturação / Recibos", icon: FileText },
@@ -20397,6 +20458,9 @@ export default function CatumbelaGymApp() {
           {telaAtual === "auditoria" && perfil === "administrador" && <Auditoria registos={auditLog} onNavegar={navegarComFoco} dispositivos={dispositivos} meuIdDispositivo={meuIdDispositivo} />}
           {telaAtual === "atletas-em-falta" && (perfil === "administrador" || perfil === "recepcionista") && (
             <AtletasEmFalta membros={membros} acessos={acessos} ajustesDias={ajustesDias} perfil={perfil} dadosGinasio={dadosGinasio} onDarDias={darDiasAoMembro} avisosEnviados={avisosEnviados} onMarcarEnviado={marcarAvisoEnviado} />
+          )}
+          {telaAtual === "dias-divida" && (perfil === "administrador" || perfil === "recepcionista") && (
+            <DiasEmDividaLista membros={membros} acessos={acessos} dadosGinasio={dadosGinasio} />
           )}
           {telaAtual === "controlo-dias" && perfil === "administrador" && (
             <ControloDias ajustesDias={ajustesDias} membros={membros} acessos={acessos} dadosGinasio={dadosGinasio} onSalvarLimites={guardarLimitesDias} onDarDias={darDiasAoMembro} onAnular={anularAjusteDias} avisosEnviados={avisosEnviados} onMarcarEnviado={marcarAvisoEnviado} />
