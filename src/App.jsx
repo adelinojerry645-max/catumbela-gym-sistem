@@ -13859,6 +13859,25 @@ function MelhorAtleta({ modoInicial = "mes", membros, acessos, historicoCargas, 
     window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, "_blank", "noopener");
   };
 
+  // Envio por SMS/MMS: no telemóvel abre a lista de partilha com a imagem (escolha "Mensagens");
+  // no computador guarda a imagem e abre o SMS com o texto e o número do vencedor.
+  const enviarSMSComFicheiro = async () => {
+    const f = ficheiroPronto;
+    if (!f) return;
+    const texto = `${tituloMaiusc} (${rotuloCat}) ${deNomeMes} — ${dadosGinasio?.nome || "Catumbela Gym"} 🏆${vencedor ? ` Parabéns, ${vencedor.membro.nome.split(" ")[0]}!` : ""}`;
+    try {
+      const ficheiro = new File([f.blob], f.nome, { type: f.blob.type });
+      if (navigator.canShare && navigator.canShare({ files: [ficheiro] })) {
+        await navigator.share({ files: [ficheiro], text: texto, title: f.nome });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+    await entregarFicheiro(f.blob, f.nome);
+    window.location.href = linkSMS(vencedor?.membro?.telefone || "", texto);
+  };
+
   // Dados para o vídeo e para o cartaz em imagem (usam o mesmo ranking do ecrã).
   const dadosMidia = () => {
     const limite = Number(dadosGinasio?.limiteHorasSessao) || 2;
@@ -14079,6 +14098,9 @@ function MelhorAtleta({ modoInicial = "mes", membros, acessos, historicoCargas, 
             <p className="text-sm font-semibold text-emerald-800 w-full">{ficheiroPronto.tipo === "video" ? "Vídeo pronto." : "Imagem pronta."} Toca num botão (no iPhone, "Guardar" abre a lista e escolhes "Guardar vídeo"):</p>
             <button onClick={enviarWhatsApp} className="flex items-center gap-1.5 text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-2">
               <MessageSquare size={15} /> Enviar no WhatsApp
+            </button>
+            <button onClick={enviarSMSComFicheiro} className="flex items-center gap-1.5 text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-lg px-3 py-2">
+              <Send size={15} /> Enviar por SMS
             </button>
             <button onClick={() => entregarFicheiro(ficheiroPronto.blob, ficheiroPronto.nome)} className="flex items-center gap-1.5 text-sm font-semibold bg-white ring-1 ring-slate-200 text-slate-700 rounded-lg px-3 py-2">
               <Download size={15} /> Guardar
