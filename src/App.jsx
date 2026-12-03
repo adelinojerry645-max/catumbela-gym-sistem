@@ -13448,6 +13448,17 @@ function calcularPontos(diasSet) {
   return diasSet.size * PONTOS_DIA + bonus;
 }
 
+function JanelaRelatorio({ onFechar, children }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center p-3 overflow-y-auto">
+      <div className="relative w-full max-w-3xl my-4 rounded-2xl bg-slate-50 dark:bg-slate-900 p-4 sm:p-6">
+        <button onClick={onFechar} className="absolute right-3 top-3 text-slate-400 hover:text-slate-600" aria-label="Fechar"><X size={20} /></button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 // ───────────── Atleta do Dia ─────────────
 // Entre quem treinou nesse dia, ganha quem tem MAIS dias de treino no mês até
 // esse dia (constância). Empate: quem chegou mais cedo nesse dia. Homens e
@@ -14484,6 +14495,8 @@ function Relatorios({ membros, planos, produtos, pagamentosFeitos, acessos, cont
   const [aVerEvolucaoTreino, setAVerEvolucaoTreino] = useState(false);
   const [aVerMelhorAtleta, setAVerMelhorAtleta] = useState(false);
   const [aVerDesafioNatal, setAVerDesafioNatal] = useState(false);
+  const [aVerAtletaDia, setAVerAtletaDia] = useState(false);
+  const [aVerAtletaAno, setAVerAtletaAno] = useState(false);
   const [aVerRelatorioColaboradores, setAVerRelatorioColaboradores] = useState(false);
 
   // Produtos mais e menos vendidos — para saber o que reabastecer e o que
@@ -14976,6 +14989,18 @@ const exportarMembros = () => {
             <Award size={15} /> Desafio de Natal (PDF)
           </button>
           <button
+            onClick={() => setAVerAtletaDia(true)}
+            className="flex items-center justify-center gap-2 ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
+          >
+            <Award size={15} /> Atleta do Dia
+          </button>
+          <button
+            onClick={() => setAVerAtletaAno(true)}
+            className="flex items-center justify-center gap-2 ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
+          >
+            <Award size={15} /> Atleta do Ano
+          </button>
+          <button
             onClick={() => setAVerMelhorAtleta(true)}
             className="flex items-center justify-center gap-2 ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
           >
@@ -15016,6 +15041,18 @@ const exportarMembros = () => {
           onDefinirSexo={onDefinirSexo}
           onFechar={() => setAVerDesafioNatal(false)}
         />
+      )}
+
+      {aVerAtletaDia && (
+        <JanelaRelatorio onFechar={() => setAVerAtletaDia(false)}>
+          <AtletaDoDia membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
+        </JanelaRelatorio>
+      )}
+
+      {aVerAtletaAno && (
+        <JanelaRelatorio onFechar={() => setAVerAtletaAno(false)}>
+          <AtletaDoAno membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
+        </JanelaRelatorio>
       )}
 
       {aVerMelhorAtleta && (
@@ -16521,9 +16558,6 @@ const MENU_ADMIN = [
       { id: "trainers", label: "Personal Trainers", icon: Dumbbell },
       { id: "comissoes", label: "Comissão do Personal", icon: Award },
       { id: "desafios", label: "Desafios do Mês", icon: Target },
-      { id: "atleta-dia", label: "Atleta do Dia", icon: Award },
-      { id: "atleta-ano", label: "Atleta do Ano", icon: Award },
-      { id: "desafio-natal", label: "Desafio de Natal 🎄", icon: Target },
       { id: "funcionarios", label: "Funcionários", icon: UserCog },
       { id: "equipamentos", label: "Equipamentos", icon: Wrench },
       { id: "ponto", label: "Ponto (histórico)", icon: Clock },
@@ -16605,9 +16639,6 @@ const MENU_RECEPCAO = [
     itens: [
       { id: "balcao", label: "Balcão", icon: DoorOpen },
       { id: "dentro", label: "Quem está dentro", icon: Clock },
-      { id: "atleta-dia", label: "Atleta do Dia", icon: Award },
-      { id: "atleta-ano", label: "Atleta do Ano", icon: Award },
-      { id: "desafio-natal", label: "Desafio de Natal 🎄", icon: Target },
       { id: "dashboard", label: "Início", icon: LayoutDashboard },
       { id: "ponto", label: "Ponto", icon: Clock },
       { id: "membros", label: "Membros", icon: Users },
@@ -20694,15 +20725,6 @@ export default function CatumbelaGymApp() {
           {telaAtual === "auditoria" && perfil === "administrador" && <Auditoria registos={auditLog} onNavegar={navegarComFoco} dispositivos={dispositivos} meuIdDispositivo={meuIdDispositivo} />}
           {telaAtual === "atletas-em-falta" && (perfil === "administrador" || perfil === "recepcionista") && (
             <AtletasEmFalta membros={membros} acessos={acessos} ajustesDias={ajustesDias} perfil={perfil} dadosGinasio={dadosGinasio} onDarDias={darDiasAoMembro} avisosEnviados={avisosEnviados} onMarcarEnviado={marcarAvisoEnviado} />
-          )}
-          {telaAtual === "atleta-dia" && (perfil === "administrador" || perfil === "recepcionista") && (
-            <AtletaDoDia membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
-          )}
-          {telaAtual === "atleta-ano" && (perfil === "administrador" || perfil === "recepcionista") && (
-            <AtletaDoAno membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
-          )}
-          {telaAtual === "desafio-natal" && (perfil === "administrador" || perfil === "recepcionista") && (
-            <DesafioNatal membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} onFechar={() => setTela("dashboard")} onDefinirSexo={(id, sexo) => setMembros((atual) => atual.map((m) => (m.id === id ? { ...m, sexo } : m)))} />
           )}
           {telaAtual === "dias-divida" && (perfil === "administrador" || perfil === "recepcionista") && (
             <DiasEmDividaLista membros={membros} acessos={acessos} dadosGinasio={dadosGinasio} />
