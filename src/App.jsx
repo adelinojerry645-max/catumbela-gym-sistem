@@ -13831,10 +13831,17 @@ function MelhorAtleta({ modoInicial = "mes", membros, acessos, historicoCargas, 
       : modoPeriodo === "ano"
         ? String(anoEscolhido)
         : new Date(`${mesEscolhido}-01T00:00:00`).toLocaleDateString("pt-PT", { month: "long", year: "numeric" });
-  const deNomeMes = modoPeriodo === "semana" ? nomeMes : modoPeriodo === "dia" ? `do dia ${nomeMes}` : `de ${nomeMes}`;
+  const deNomeMes = modoPeriodo === "semana" ? nomeMes : modoPeriodo === "dia" ? `em ${nomeMes}` : `de ${nomeMes}`;
   const tituloAtleta = { dia: "Atleta do dia", semana: "Melhor atleta da semana", mes: "Melhor atleta do mês", ano: "Atleta do ano" }[modoPeriodo];
   const tituloMaiusc = tituloAtleta.charAt(0).toUpperCase() + tituloAtleta.slice(1);
   const [aVerCartaz, setAVerCartaz] = useState(false);
+  // SMS única: um só texto com o vencedor homem e a vencedora mulher, enviado aos dois de uma vez.
+  const vencHomem = rankingTodos.find((r) => r.membro.sexo === "M");
+  const vencMulher = rankingTodos.find((r) => r.membro.sexo === "F");
+  const partesSMS = [vencHomem && `Homem: ${vencHomem.membro.nome}`, vencMulher && `Mulher: ${vencMulher.membro.nome}`].filter(Boolean);
+  const textoSMSUnica = `🏆 ${tituloMaiusc} ${deNomeMes} no ${dadosGinasio?.nome || "Catumbela Gym"} — ${partesSMS.join(" | ")}. Parabéns! Passem na receção. 💪`;
+  const telefonesSMSUnica = [vencHomem, vencMulher].map((r) => (r?.membro?.telefone || "").replace(/\D/g, "")).filter(Boolean);
+  const linkSMSUnica = `sms:${telefonesSMSUnica.join(",")}?body=${encodeURIComponent(textoSMSUnica)}`;
   const [progressoVideo, setProgressoVideo] = useState(null); // null = parado, 0..1 = a gravar
   const [avisoMidia, setAvisoMidia] = useState("");
   const [ficheiroPronto, setFicheiroPronto] = useState(null); // {blob, nome, tipo} do último vídeo/imagem feito
@@ -14064,6 +14071,11 @@ function MelhorAtleta({ modoInicial = "mes", membros, acessos, historicoCargas, 
               >
                 <PlayCircle size={15} /> {progressoVideo !== null ? `A gravar… ${Math.round(progressoVideo * 100)}%` : "Vídeo"}
               </button>
+            )}
+            {partesSMS.length > 0 && (
+              <a href={linkSMSUnica} className="flex items-center gap-1.5 text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-lg px-3 py-2">
+                <Send size={15} /> SMS única (Homem + Mulher)
+              </a>
             )}
             {ranking.length > 0 && vencedor.membro.telefone && (<>
               <a
