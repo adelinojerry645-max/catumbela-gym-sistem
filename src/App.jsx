@@ -13448,11 +13448,23 @@ function calcularPontos(diasSet) {
   return diasSet.size * PONTOS_DIA + bonus;
 }
 
-function JanelaRelatorio({ onFechar, children }) {
+function JanelaRelatorio({ onFechar, dadosGinasio, titulo, children }) {
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center p-3 overflow-y-auto">
-      <div className="relative w-full max-w-3xl my-4 rounded-2xl bg-slate-50 dark:bg-slate-900 p-4 sm:p-6">
-        <button onClick={onFechar} className="absolute right-3 top-3 text-slate-400 hover:text-slate-600" aria-label="Fechar"><X size={20} /></button>
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center p-3 overflow-y-auto print:bg-white print:static print:p-0">
+      <div className="relative w-full max-w-3xl my-4 rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-6 text-slate-800 dark:text-slate-100 area-imprimivel print:rounded-none print:my-0">
+        <div className="flex items-center justify-end gap-2 mb-3 print:hidden">
+          <button onClick={() => window.print()} className="flex items-center gap-1.5 text-sm font-semibold bg-tema-500 text-white rounded-lg px-3 py-2">
+            <Printer size={15} /> Imprimir / Guardar PDF
+          </button>
+          <button onClick={onFechar} aria-label="Fechar"><X size={20} className="text-slate-400" /></button>
+        </div>
+        <div className="hidden print:flex items-center gap-3 border-b pb-3 mb-4">
+          {dadosGinasio?.logo && <img src={dadosGinasio.logo} alt="Logótipo" className="h-10" />}
+          <div>
+            <h1 className="text-xl font-extrabold">{dadosGinasio?.nome || "Catumbela Gym"}</h1>
+            <p className="text-xs text-slate-500">{titulo} · gerado em {new Date().toLocaleDateString("pt-PT")}</p>
+          </div>
+        </div>
         {children}
       </div>
     </div>
@@ -13521,7 +13533,7 @@ function AtletaDoDia({ membros, acessos, faturas = [], dadosGinasio }) {
               <p className="text-xs text-slate-500">{lista[0].pontos} pontos ({lista[0].dias} dia{lista[0].dias === 1 ? "" : "s"} no mês) · entrou às {lista[0].entradaDia}</p>
             </div>
             {lista[0].membro.telefone && (
-              <div className="ml-auto flex gap-2 shrink-0">
+              <div className="ml-auto flex gap-2 shrink-0 print:hidden">
               <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 Foi o(a) Atleta do Dia (${dmy(dia)}) no ${nomeGinasio}, com ${lista[0].pontos} pontos este mês. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
                 <MessageSquare size={13} /> Parabéns
               </a>
@@ -13547,7 +13559,7 @@ function AtletaDoDia({ membros, acessos, faturas = [], dadosGinasio }) {
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Atleta do Dia</h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">Entre quem treinou nesse dia, ganha quem tem mais pontos no mês (10 por dia + 20 por semana com 4 ou mais dias). Homens e mulheres separados.</p>
         </div>
-        <label className="text-xs text-slate-500">Dia
+        <label className="text-xs text-slate-500 print:hidden">Dia
           <input type="date" value={dia} max={hoje} onChange={(e) => e.target.value && setDia(e.target.value)} className="block mt-1 rounded-lg ring-1 ring-slate-300 dark:ring-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100" />
         </label>
       </div>
@@ -13619,7 +13631,7 @@ function AtletaDoAno({ membros, acessos, faturas = [], dadosGinasio }) {
               <p className="text-xs text-slate-500">{lista[0].pontos} pontos ({lista[0].dias} dias de treino em {ano})</p>
             </div>
             {lista[0].membro.telefone && (
-              <div className="ml-auto flex gap-2 shrink-0">
+              <div className="ml-auto flex gap-2 shrink-0 print:hidden">
               <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 É o(a) Atleta do Ano ${ano} no ${nomeGinasio}, com ${lista[0].pontos} pontos. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
                 <MessageSquare size={13} /> Parabéns
               </a>
@@ -13645,7 +13657,7 @@ function AtletaDoAno({ membros, acessos, faturas = [], dadosGinasio }) {
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Atleta do Ano</h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">Ganha quem tem mais pontos no ano (10 por dia + 20 por semana com 4 ou mais dias). Homens e mulheres separados.</p>
         </div>
-        <label className="text-xs text-slate-500">Ano
+        <label className="text-xs text-slate-500 print:hidden">Ano
           <select value={ano} onChange={(e) => setAno(Number(e.target.value))} className="block mt-1 rounded-lg ring-1 ring-slate-300 dark:ring-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100">
             {[anoAtual, anoAtual - 1, anoAtual - 2].map((a) => <option key={a} value={a}>{a}</option>)}
           </select>
@@ -14992,13 +15004,13 @@ const exportarMembros = () => {
             onClick={() => setAVerAtletaDia(true)}
             className="flex items-center justify-center gap-2 ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
           >
-            <Award size={15} /> Atleta do Dia
+            <Award size={15} /> Atleta do Dia (PDF)
           </button>
           <button
             onClick={() => setAVerAtletaAno(true)}
             className="flex items-center justify-center gap-2 ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
           >
-            <Award size={15} /> Atleta do Ano
+            <Award size={15} /> Atleta do Ano (PDF)
           </button>
           <button
             onClick={() => setAVerMelhorAtleta(true)}
@@ -15044,13 +15056,13 @@ const exportarMembros = () => {
       )}
 
       {aVerAtletaDia && (
-        <JanelaRelatorio onFechar={() => setAVerAtletaDia(false)}>
+        <JanelaRelatorio onFechar={() => setAVerAtletaDia(false)} dadosGinasio={dadosGinasio} titulo="Atleta do Dia">
           <AtletaDoDia membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
         </JanelaRelatorio>
       )}
 
       {aVerAtletaAno && (
-        <JanelaRelatorio onFechar={() => setAVerAtletaAno(false)}>
+        <JanelaRelatorio onFechar={() => setAVerAtletaAno(false)} dadosGinasio={dadosGinasio} titulo="Atleta do Ano">
           <AtletaDoAno membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
         </JanelaRelatorio>
       )}
