@@ -13448,7 +13448,7 @@ const diasValidosDesafio = (() => {
   return lista;
 })();
 
-function calcularDesafioNatal(membros, acessos, faturas, hojeISO) {
+function calcularDesafioNatal(membros, acessos, faturas, hojeISO, limiteHoras = 2) {
   const meta = DESAFIO_NATAL.meta;
   const validos = new Set(diasValidosDesafio);
   // Mesma regra do Melhor Atleta: a taxa só conta enquanto a fatura existe e está por pagar.
@@ -13463,9 +13463,12 @@ function calcularDesafioNatal(membros, acessos, faturas, hojeISO) {
   (acessos || []).forEach((a) => {
     if (!a.numero) return;
     let r = porNumero.get(a.numero);
-    if (!r) { r = { dias: new Set(), taxas: 0 }; porNumero.set(a.numero, r); }
+    if (!r) { r = { dias: new Set(), taxas: 0, horas: 0 }; porNumero.set(a.numero, r); }
     const dia = String(a.data || "").slice(0, 10);
-    if (a.entrada && validos.has(dia)) r.dias.add(dia);
+    if (a.entrada && validos.has(dia)) {
+      r.dias.add(dia);
+      if (a.saida) r.horas += Math.min(calcularHorasEntreHorarios(a.entrada, a.saida), limiteHoras);
+    }
     if (taxaPorPagar(a)) r.taxas += 1;
   });
   const decorridos = diasValidosDesafio.filter((d) => d <= hojeISO).length;
@@ -13478,9 +13481,11 @@ function calcularDesafioNatal(membros, acessos, faturas, hojeISO) {
     const porViver = diasValidosDesafio.filter((d) => d > hojeISO || (d === hojeISO && !r.dias.has(d))).length;
     const maxPossivel = dias + porViver;
     const estado = r.taxas > 0 ? "fora" : dias >= meta ? "completou" : maxPossivel >= meta ? "naCorrida" : "perdeu";
-    linhas.push({ membro: m, dias, diasSet: r.dias, taxas: r.taxas, estado, maxPossivel });
+    // Mesma pontuação do Melhor Atleta: 50 por dia + 5 por hora (cada visita no máximo o limite de horas).
+    linhas.push({ membro: m, dias, diasSet: r.dias, taxas: r.taxas, estado, maxPossivel, pontos: Math.round(dias * 50 + r.horas * 5) });
   });
-  linhas.sort((a, b) => b.dias - a.dias || String(a.membro.nome).localeCompare(String(b.membro.nome)));
+  // Quem tem taxa por pagar não conta: fica no fim, fora da classificação.
+  linhas.sort((a, b) => (a.estado === "fora") - (b.estado === "fora") || b.dias - a.dias || b.pontos - a.pontos || String(a.membro.nome).localeCompare(String(b.membro.nome)));
   const resumo = { completaram: 0, naCorrida: 0, perderam: 0, fora: 0 };
   linhas.forEach((l) => {
     if (l.estado === "completou") resumo.completaram += 1;
@@ -13495,8 +13500,8 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
   const hoje = dataLocalISO(new Date());
   const [categoriaEscolhida, setCategoria] = useState(null); // "M" | "F" | "sem"
   const { linhas, resumo, decorridos, total } = useMemo(
-    () => calcularDesafioNatal(membros, acessos, faturas, hoje),
-    [membros, acessos, faturas, hoje]
+    () => calcularDesafioNatal(membros, acessos, faturas, hoje, Number(dadosGinasio?.limiteHorasSessao) || 2),
+    [membros, acessos, faturas, hoje, dadosGinasio]
   );
   const dmy = (iso) => iso.split("-").reverse().slice(0, 2).join("/");
   const comecou = hoje >= DESAFIO_NATAL.inicio;
@@ -13504,9 +13509,10 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
   const nomeGinasio = dadosGinasio?.nome || "Catumbela Gym";
   const catDe = (l) => (l.membro.sexo === "M" || l.membro.sexo === "F" ? l.membro.sexo : "sem");
   const contagem = { M: 0, F: 0, sem: 0 };
-  linhas.forEach((l) => { contagem[catDe(l)] += 1; });
+  linhas.forEach((l) => { if (l.estado !== "fora") contagem[catDe(l)] += 1; });
   const categoria = categoriaEscolhida || (contagem.M + contagem.F === 0 && contagem.sem > 0 ? "sem" : "M");
   const visiveis = linhas.filter((l) => catDe(l) === categoria);
+  const classificados = visiveis.filter((l) => l.estado !== "fora");
   const completaram = visiveis.filter((l) => l.estado === "completou");
   const rotuloEstado = {
     completou: ["Completou", "bg-emerald-100 text-emerald-700"],
@@ -13543,7 +13549,8 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
           <ul className="list-disc pl-5 text-slate-700 space-y-0.5">
             <li>Treinar <strong>todos os dias, de segunda a sábado</strong>, de {dmy(DESAFIO_NATAL.inicio)} a {dmy(DESAFIO_NATAL.fim)}: são <strong>{total} dias</strong>. Domingos não contam.</li>
             <li>Os dias contam pela <strong>entrada do atleta no ginásio</strong> (Controlo de Acessos).</li>
-            <li>Quem tiver <strong>taxa por pagar não participa</strong> (volta ao desafio quando pagar).</li>
+            <li>Quem tiver <strong>taxa por pagar não participa</strong> (não conta na classificação; volta ao desafio quando pagar).</li>
+            <li>Pontos: <strong>50 por dia</strong> de treino + <strong>5 por hora</strong> (como no Melhor Atleta).</li>
             <li>Homens e mulheres têm vencedores separados. Prémio: creatina + t-shirt + 1 semana grátis.</li>
           </ul>
         </div>
@@ -13604,12 +13611,12 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
             ) : (
               <div className="space-y-2">
                 {visiveis.map((l, i) => (
-                  <div key={l.membro.id} className="ring-1 ring-slate-200 rounded-xl p-3 break-inside-avoid">
+                  <div key={l.membro.id} className={`ring-1 ring-slate-200 rounded-xl p-3 break-inside-avoid ${l.estado === "fora" ? "opacity-60" : ""}`}>
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900">{i + 1}. {l.membro.nome} <span className="text-xs font-normal text-slate-400">{l.membro.numero}</span></p>
+                        <p className="text-sm font-bold text-slate-900">{l.estado === "fora" ? "—" : `${classificados.indexOf(l) + 1}.`} {l.membro.nome} <span className="text-xs font-normal text-slate-400">{l.membro.numero}</span></p>
                         <p className="text-xs text-slate-500">
-                          {l.dias} de {total} dias
+                          {l.dias} de {total} dias · <strong>{l.pontos} pontos</strong>
                           {l.estado === "naCorrida" ? ` · ainda pode chegar a ${l.maxPossivel}` : ""}
                           {l.taxas > 0 ? ` · ${l.taxas} taxa${l.taxas > 1 ? "s" : ""} por pagar` : ""}
                         </p>
