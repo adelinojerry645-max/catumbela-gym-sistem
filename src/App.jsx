@@ -13432,6 +13432,196 @@ function RelatorioHorarioColaboradores({ contas, registosPonto, dadosGinasio, on
   );
 }
 
+// ───────────── Atleta do Dia ─────────────
+// Entre quem treinou nesse dia, ganha quem tem MAIS dias de treino no mês até
+// esse dia (constância). Empate: quem chegou mais cedo nesse dia. Homens e
+// mulheres separados. Quem tem taxa por pagar não entra.
+function AtletaDoDia({ membros, acessos, faturas = [], dadosGinasio }) {
+  const hoje = dataLocalISO(new Date());
+  const [dia, setDia] = useState(hoje);
+  const nomeGinasio = dadosGinasio?.nome || "Catumbela Gym";
+  const dmy = (iso) => String(iso).split("-").reverse().join("/");
+  const resultado = useMemo(() => {
+    const mes = dia.slice(0, 7);
+    const taxaPorPagar = (a) => {
+      if (!a.taxaSessaoLongaFatura) return false;
+      const fat = (faturas || []).find((f) => f.numero === a.taxaSessaoLongaFatura);
+      if (!fat || fat.estado === "paga") return false;
+      const pago = (fat.pagamentosParciais || []).reduce((t, x) => t + Number(x.valor || 0), 0);
+      return pago < Number(fat.valor || 0);
+    };
+    const por = new Map();
+    (acessos || []).forEach((a) => {
+      if (!a || !a.numero || !a.entrada) return;
+      const d = String(a.data || "").slice(0, 10);
+      if (d.slice(0, 7) !== mes || d > dia) return;
+      let r = por.get(a.numero);
+      if (!r) { r = { dias: new Set(), entradaDia: null, taxas: 0 }; por.set(a.numero, r); }
+      r.dias.add(d);
+      if (d === dia && (!r.entradaDia || a.entrada < r.entradaDia)) r.entradaDia = a.entrada;
+      if (taxaPorPagar(a)) r.taxas += 1;
+    });
+    const todos = [];
+    let treinaramHoje = 0;
+    (membros || []).forEach((m) => {
+      const r = por.get(m.numero);
+      if (!r || !r.entradaDia) return;
+      treinaramHoje += 1;
+      todos.push({ membro: m, dias: r.dias.size, entradaDia: r.entradaDia, fora: r.taxas > 0 });
+    });
+    const ordenar = (l) => l.sort((a, b) => b.dias - a.dias || String(a.entradaDia).localeCompare(String(b.entradaDia)) || String(a.membro.nome).localeCompare(String(b.membro.nome)));
+    const elegiveis = todos.filter((x) => !x.fora);
+    return {
+      treinaramHoje,
+      foraPorTaxa: todos.filter((x) => x.fora).length,
+      M: ordenar(elegiveis.filter((x) => x.membro.sexo === "M")),
+      F: ordenar(elegiveis.filter((x) => x.membro.sexo === "F")),
+      sem: ordenar(elegiveis.filter((x) => x.membro.sexo !== "M" && x.membro.sexo !== "F")),
+    };
+  }, [membros, acessos, faturas, dia]);
+  const bloco = (titulo, lista) => (
+    <div className="rounded-2xl ring-1 ring-slate-200 dark:ring-slate-700 bg-white dark:bg-slate-800 p-4">
+      <p className="text-xs font-bold uppercase tracking-wide text-amber-600 mb-2">{titulo}</p>
+      {lista.length === 0 ? (
+        <p className="text-sm text-slate-400">Ninguém nesta categoria treinou neste dia.</p>
+      ) : (
+        <>
+          <div className="flex items-center gap-3 mb-3">
+            {lista[0].membro.foto ? <img src={lista[0].membro.foto} alt="" className="w-14 h-14 rounded-full object-cover" /> : <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center"><Award size={26} className="text-amber-500" /></div>}
+            <div className="min-w-0">
+              <p className="text-lg font-extrabold text-slate-900 dark:text-slate-100">🏆 {lista[0].membro.nome}</p>
+              <p className="text-xs text-slate-500">{lista[0].dias} dia{lista[0].dias === 1 ? "" : "s"} de treino este mês · entrou às {lista[0].entradaDia}</p>
+            </div>
+            {lista[0].membro.telefone && (
+              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 Foi o(a) Atleta do Dia (${dmy(dia)}) no ${nomeGinasio}, com ${lista[0].dias} dias de treino este mês. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
+                <MessageSquare size={13} /> Parabéns
+              </a>
+            )}
+          </div>
+          {lista.length > 1 && (
+            <ol className="text-sm text-slate-600 dark:text-slate-300 space-y-0.5 list-decimal pl-5">
+              {lista.slice(1, 5).map((x) => <li key={x.membro.id}>{x.membro.nome} — {x.dias} dias</li>)}
+            </ol>
+          )}
+        </>
+      )}
+    </div>
+  );
+  return (
+    <div className="space-y-4 max-w-3xl">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Atleta do Dia</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Quem treinou nesse dia e tem mais dias de treino no mês. Homens e mulheres separados.</p>
+        </div>
+        <label className="text-xs text-slate-500">Dia
+          <input type="date" value={dia} max={hoje} onChange={(e) => e.target.value && setDia(e.target.value)} className="block mt-1 rounded-lg ring-1 ring-slate-300 dark:ring-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100" />
+        </label>
+      </div>
+      <p className="text-sm text-slate-600 dark:text-slate-300">{dmy(dia)}: <strong>{resultado.treinaramHoje}</strong> atleta{resultado.treinaramHoje === 1 ? "" : "s"} treinou{resultado.treinaramHoje === 1 ? "" : "ram"}{resultado.foraPorTaxa > 0 ? ` · ${resultado.foraPorTaxa} fora por taxa por pagar` : ""}.</p>
+      <div className="grid md:grid-cols-2 gap-3">
+        {bloco("Homem do dia", resultado.M)}
+        {bloco("Mulher do dia", resultado.F)}
+      </div>
+      {resultado.sem.length > 0 && (
+        <p className="text-xs text-slate-500">{resultado.sem.length} atleta(s) sem o sexo definido na ficha não entram na escolha: {resultado.sem.slice(0, 6).map((x) => x.membro.nome).join(", ")}{resultado.sem.length > 6 ? "…" : ""}. Defina o sexo em Relatórios › Melhor atleta do mês.</p>
+      )}
+    </div>
+  );
+}
+
+// ───────────── Atleta do Ano ─────────────
+// Ganha quem tem MAIS dias de treino no ano. Empate: quem treinou mais cedo
+// (primeiro dia do ano). Homens e mulheres separados. Taxa por pagar = fora.
+function AtletaDoAno({ membros, acessos, faturas = [], dadosGinasio }) {
+  const anoAtual = new Date().getFullYear();
+  const [ano, setAno] = useState(anoAtual);
+  const nomeGinasio = dadosGinasio?.nome || "Catumbela Gym";
+  const resultado = useMemo(() => {
+    const taxaPorPagar = (a) => {
+      if (!a.taxaSessaoLongaFatura) return false;
+      const fat = (faturas || []).find((f) => f.numero === a.taxaSessaoLongaFatura);
+      if (!fat || fat.estado === "paga") return false;
+      const pago = (fat.pagamentosParciais || []).reduce((t, x) => t + Number(x.valor || 0), 0);
+      return pago < Number(fat.valor || 0);
+    };
+    const por = new Map();
+    (acessos || []).forEach((a) => {
+      if (!a || !a.numero || !a.entrada) return;
+      const d = String(a.data || "").slice(0, 10);
+      if (d.slice(0, 4) !== String(ano)) return;
+      let r = por.get(a.numero);
+      if (!r) { r = { dias: new Set(), primeiro: d, taxas: 0 }; por.set(a.numero, r); }
+      r.dias.add(d);
+      if (d < r.primeiro) r.primeiro = d;
+      if (taxaPorPagar(a)) r.taxas += 1;
+    });
+    const todos = [];
+    (membros || []).forEach((m) => {
+      const r = por.get(m.numero);
+      if (r) todos.push({ membro: m, dias: r.dias.size, primeiro: r.primeiro, fora: r.taxas > 0 });
+    });
+    const ordenar = (l) => l.sort((a, b) => b.dias - a.dias || a.primeiro.localeCompare(b.primeiro) || String(a.membro.nome).localeCompare(String(b.membro.nome)));
+    const el = todos.filter((x) => !x.fora);
+    return {
+      total: todos.length,
+      fora: todos.filter((x) => x.fora).length,
+      M: ordenar(el.filter((x) => x.membro.sexo === "M")),
+      F: ordenar(el.filter((x) => x.membro.sexo === "F")),
+      sem: el.filter((x) => x.membro.sexo !== "M" && x.membro.sexo !== "F"),
+    };
+  }, [membros, acessos, faturas, ano]);
+  const bloco = (titulo, lista) => (
+    <div className="rounded-2xl ring-1 ring-slate-200 dark:ring-slate-700 bg-white dark:bg-slate-800 p-4">
+      <p className="text-xs font-bold uppercase tracking-wide text-amber-600 mb-2">{titulo}</p>
+      {lista.length === 0 ? (
+        <p className="text-sm text-slate-400">Ainda ninguém nesta categoria.</p>
+      ) : (
+        <>
+          <div className="flex items-center gap-3 mb-3">
+            {lista[0].membro.foto ? <img src={lista[0].membro.foto} alt="" className="w-14 h-14 rounded-full object-cover" /> : <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center"><Award size={26} className="text-amber-500" /></div>}
+            <div className="min-w-0">
+              <p className="text-lg font-extrabold text-slate-900 dark:text-slate-100">🏆 {lista[0].membro.nome}</p>
+              <p className="text-xs text-slate-500">{lista[0].dias} dias de treino em {ano}</p>
+            </div>
+            {lista[0].membro.telefone && (
+              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 É o(a) Atleta do Ano ${ano} no ${nomeGinasio}, com ${lista[0].dias} dias de treino. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
+                <MessageSquare size={13} /> Parabéns
+              </a>
+            )}
+          </div>
+          {lista.length > 1 && (
+            <ol start={2} className="text-sm text-slate-600 dark:text-slate-300 space-y-0.5 list-decimal pl-5">
+              {lista.slice(1, 10).map((x) => <li key={x.membro.id}>{x.membro.nome} — {x.dias} dias</li>)}
+            </ol>
+          )}
+        </>
+      )}
+    </div>
+  );
+  return (
+    <div className="space-y-4 max-w-3xl">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Atleta do Ano</h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Quem treinou mais dias no ano. Homens e mulheres separados.</p>
+        </div>
+        <label className="text-xs text-slate-500">Ano
+          <select value={ano} onChange={(e) => setAno(Number(e.target.value))} className="block mt-1 rounded-lg ring-1 ring-slate-300 dark:ring-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100">
+            {[anoAtual, anoAtual - 1, anoAtual - 2].map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+        </label>
+      </div>
+      <p className="text-sm text-slate-600 dark:text-slate-300"><strong>{resultado.total}</strong> atletas treinaram em {ano}{resultado.fora > 0 ? ` · ${resultado.fora} fora por taxa por pagar` : ""}.</p>
+      <div className="grid md:grid-cols-2 gap-3">
+        {bloco("Homem do ano", resultado.M)}
+        {bloco("Mulher do ano", resultado.F)}
+      </div>
+      {resultado.sem.length > 0 && <p className="text-xs text-slate-500">{resultado.sem.length} atleta(s) sem o sexo definido não entram na escolha.</p>}
+    </div>
+  );
+}
+
 // ───────────── Desafio de Natal (3 a 23 de Dezembro de 2026) ─────────────
 // Treinar TODOS os dias de segunda a sábado (domingos não contam). A contagem
 // é pela ENTRADA do atleta no ginásio (Controlo de Acessos). Quem tiver taxa
@@ -16291,6 +16481,9 @@ const MENU_ADMIN = [
       { id: "trainers", label: "Personal Trainers", icon: Dumbbell },
       { id: "comissoes", label: "Comissão do Personal", icon: Award },
       { id: "desafios", label: "Desafios do Mês", icon: Target },
+      { id: "atleta-dia", label: "Atleta do Dia", icon: Award },
+      { id: "atleta-ano", label: "Atleta do Ano", icon: Award },
+      { id: "desafio-natal", label: "Desafio de Natal 🎄", icon: Target },
       { id: "funcionarios", label: "Funcionários", icon: UserCog },
       { id: "equipamentos", label: "Equipamentos", icon: Wrench },
       { id: "ponto", label: "Ponto (histórico)", icon: Clock },
@@ -16372,6 +16565,9 @@ const MENU_RECEPCAO = [
     itens: [
       { id: "balcao", label: "Balcão", icon: DoorOpen },
       { id: "dentro", label: "Quem está dentro", icon: Clock },
+      { id: "atleta-dia", label: "Atleta do Dia", icon: Award },
+      { id: "atleta-ano", label: "Atleta do Ano", icon: Award },
+      { id: "desafio-natal", label: "Desafio de Natal 🎄", icon: Target },
       { id: "dashboard", label: "Início", icon: LayoutDashboard },
       { id: "ponto", label: "Ponto", icon: Clock },
       { id: "membros", label: "Membros", icon: Users },
@@ -20458,6 +20654,15 @@ export default function CatumbelaGymApp() {
           {telaAtual === "auditoria" && perfil === "administrador" && <Auditoria registos={auditLog} onNavegar={navegarComFoco} dispositivos={dispositivos} meuIdDispositivo={meuIdDispositivo} />}
           {telaAtual === "atletas-em-falta" && (perfil === "administrador" || perfil === "recepcionista") && (
             <AtletasEmFalta membros={membros} acessos={acessos} ajustesDias={ajustesDias} perfil={perfil} dadosGinasio={dadosGinasio} onDarDias={darDiasAoMembro} avisosEnviados={avisosEnviados} onMarcarEnviado={marcarAvisoEnviado} />
+          )}
+          {telaAtual === "atleta-dia" && (perfil === "administrador" || perfil === "recepcionista") && (
+            <AtletaDoDia membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
+          )}
+          {telaAtual === "atleta-ano" && (perfil === "administrador" || perfil === "recepcionista") && (
+            <AtletaDoAno membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
+          )}
+          {telaAtual === "desafio-natal" && (perfil === "administrador" || perfil === "recepcionista") && (
+            <DesafioNatal membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} onFechar={() => setTela("dashboard")} onDefinirSexo={(id, sexo) => setMembros((atual) => atual.map((m) => (m.id === id ? { ...m, sexo } : m)))} />
           )}
           {telaAtual === "dias-divida" && (perfil === "administrador" || perfil === "recepcionista") && (
             <DiasEmDividaLista membros={membros} acessos={acessos} dadosGinasio={dadosGinasio} />
