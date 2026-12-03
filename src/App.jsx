@@ -13510,9 +13510,14 @@ function AtletaDoDia({ membros, acessos, faturas = [], dadosGinasio }) {
               <p className="text-xs text-slate-500">{lista[0].pontos} pontos ({lista[0].dias} dia{lista[0].dias === 1 ? "" : "s"} no mês) · entrou às {lista[0].entradaDia}</p>
             </div>
             {lista[0].membro.telefone && (
-              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 Foi o(a) Atleta do Dia (${dmy(dia)}) no ${nomeGinasio}, com ${lista[0].pontos} pontos este mês. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
+              <div className="ml-auto flex gap-2 shrink-0">
+              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 Foi o(a) Atleta do Dia (${dmy(dia)}) no ${nomeGinasio}, com ${lista[0].pontos} pontos este mês. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
                 <MessageSquare size={13} /> Parabéns
               </a>
+              <a href={linkSMS(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 Foi o(a) Atleta do Dia (${dmy(dia)}) no ${nomeGinasio}, com ${lista[0].pontos} pontos este mês. Continue assim! 💪`)} className="flex items-center gap-1 text-xs font-semibold bg-amber-500 text-white rounded-lg px-3 py-2 shrink-0">
+                <Send size={13} /> SMS
+              </a>
+              </div>
             )}
           </div>
           {lista.length > 1 && (
@@ -13603,9 +13608,14 @@ function AtletaDoAno({ membros, acessos, faturas = [], dadosGinasio }) {
               <p className="text-xs text-slate-500">{lista[0].pontos} pontos ({lista[0].dias} dias de treino em {ano})</p>
             </div>
             {lista[0].membro.telefone && (
-              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 É o(a) Atleta do Ano ${ano} no ${nomeGinasio}, com ${lista[0].pontos} pontos. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
+              <div className="ml-auto flex gap-2 shrink-0">
+              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 É o(a) Atleta do Ano ${ano} no ${nomeGinasio}, com ${lista[0].pontos} pontos. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
                 <MessageSquare size={13} /> Parabéns
               </a>
+              <a href={linkSMS(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 É o(a) Atleta do Ano ${ano} no ${nomeGinasio}, com ${lista[0].pontos} pontos. Continue assim! 💪`)} className="flex items-center gap-1 text-xs font-semibold bg-amber-500 text-white rounded-lg px-3 py-2 shrink-0">
+                <Send size={13} /> SMS
+              </a>
+              </div>
             )}
           </div>
           {lista.length > 1 && (
@@ -13825,14 +13835,24 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
                       <div className="flex items-center gap-2">
                         <span className={`text-[11px] font-semibold rounded-full px-2.5 py-1 ${rotuloEstado[l.estado][1]}`}>{rotuloEstado[l.estado][0]}</span>
                         {l.estado === "completou" && l.membro.telefone && (
-                          <a href={linkWhatsApp(l.membro.telefone, msgParabens(l))} target="_blank" rel="noreferrer" className="print:hidden flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-2.5 py-1.5">
+                          <>
+<a href={linkWhatsApp(l.membro.telefone, msgParabens(l))} target="_blank" rel="noreferrer" className="print:hidden flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-2.5 py-1.5">
                             <MessageSquare size={13} /> Parabéns
                           </a>
+                          <a href={linkSMS(l.membro.telefone, msgParabens(l))} className="print:hidden flex items-center gap-1 text-xs font-semibold bg-amber-500 text-white rounded-lg px-2.5 py-1.5">
+                            <Send size={13} /> SMS
+                          </a>
+                          </>
                         )}
                         {l.estado === "fora" && l.membro.telefone && (
-                          <a href={linkWhatsApp(l.membro.telefone, msgTaxa(l))} target="_blank" rel="noreferrer" className="print:hidden flex items-center gap-1 text-xs font-semibold bg-red-600 text-white rounded-lg px-2.5 py-1.5">
+                          <>
+<a href={linkWhatsApp(l.membro.telefone, msgTaxa(l))} target="_blank" rel="noreferrer" className="print:hidden flex items-center gap-1 text-xs font-semibold bg-red-600 text-white rounded-lg px-2.5 py-1.5">
                             <MessageSquare size={13} /> Avisar da taxa
                           </a>
+                          <a href={linkSMS(l.membro.telefone, msgTaxa(l))} className="print:hidden flex items-center gap-1 text-xs font-semibold bg-amber-500 text-white rounded-lg px-2.5 py-1.5">
+                            <Send size={13} /> SMS
+                          </a>
+                          </>
                         )}
                       </div>
                     </div>
