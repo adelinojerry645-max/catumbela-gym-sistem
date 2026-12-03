@@ -13432,6 +13432,22 @@ function RelatorioHorarioColaboradores({ contas, registosPonto, dadosGinasio, on
   );
 }
 
+// Pontos: 10 por dia de treino + 20 de bónus por cada semana (seg–sáb) com 4+ dias.
+const PONTOS_DIA = 10, PONTOS_SEMANA = 20, DIAS_SEMANA_BONUS = 4;
+function calcularPontos(diasSet) {
+  const semanas = new Map();
+  diasSet.forEach((d) => {
+    const dt = new Date(d + "T12:00:00");
+    const dow = dt.getDay();
+    dt.setDate(dt.getDate() - ((dow + 6) % 7));
+    const k = dataLocalISO(dt);
+    semanas.set(k, (semanas.get(k) || 0) + 1);
+  });
+  let bonus = 0;
+  semanas.forEach((n) => { if (n >= DIAS_SEMANA_BONUS) bonus += PONTOS_SEMANA; });
+  return diasSet.size * PONTOS_DIA + bonus;
+}
+
 // ───────────── Atleta do Dia ─────────────
 // Entre quem treinou nesse dia, ganha quem tem MAIS dias de treino no mês até
 // esse dia (constância). Empate: quem chegou mais cedo nesse dia. Homens e
@@ -13467,9 +13483,9 @@ function AtletaDoDia({ membros, acessos, faturas = [], dadosGinasio }) {
       const r = por.get(m.numero);
       if (!r || !r.entradaDia) return;
       treinaramHoje += 1;
-      todos.push({ membro: m, dias: r.dias.size, entradaDia: r.entradaDia, fora: r.taxas > 0 });
+      todos.push({ membro: m, dias: r.dias.size, pontos: calcularPontos(r.dias), entradaDia: r.entradaDia, fora: r.taxas > 0 });
     });
-    const ordenar = (l) => l.sort((a, b) => b.dias - a.dias || String(a.entradaDia).localeCompare(String(b.entradaDia)) || String(a.membro.nome).localeCompare(String(b.membro.nome)));
+    const ordenar = (l) => l.sort((a, b) => b.pontos - a.pontos || String(a.entradaDia).localeCompare(String(b.entradaDia)) || String(a.membro.nome).localeCompare(String(b.membro.nome)));
     const elegiveis = todos.filter((x) => !x.fora);
     return {
       treinaramHoje,
@@ -13490,17 +13506,17 @@ function AtletaDoDia({ membros, acessos, faturas = [], dadosGinasio }) {
             {lista[0].membro.foto ? <img src={lista[0].membro.foto} alt="" className="w-14 h-14 rounded-full object-cover" /> : <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center"><Award size={26} className="text-amber-500" /></div>}
             <div className="min-w-0">
               <p className="text-lg font-extrabold text-slate-900 dark:text-slate-100">🏆 {lista[0].membro.nome}</p>
-              <p className="text-xs text-slate-500">{lista[0].dias} dia{lista[0].dias === 1 ? "" : "s"} de treino este mês · entrou às {lista[0].entradaDia}</p>
+              <p className="text-xs text-slate-500">{lista[0].pontos} pontos ({lista[0].dias} dia{lista[0].dias === 1 ? "" : "s"} no mês) · entrou às {lista[0].entradaDia}</p>
             </div>
             {lista[0].membro.telefone && (
-              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 Foi o(a) Atleta do Dia (${dmy(dia)}) no ${nomeGinasio}, com ${lista[0].dias} dias de treino este mês. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
+              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 Foi o(a) Atleta do Dia (${dmy(dia)}) no ${nomeGinasio}, com ${lista[0].pontos} pontos este mês. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
                 <MessageSquare size={13} /> Parabéns
               </a>
             )}
           </div>
           {lista.length > 1 && (
             <ol className="text-sm text-slate-600 dark:text-slate-300 space-y-0.5 list-decimal pl-5">
-              {lista.slice(1, 5).map((x) => <li key={x.membro.id}>{x.membro.nome} — {x.dias} dias</li>)}
+              {lista.slice(1, 5).map((x) => <li key={x.membro.id}>{x.membro.nome} — {x.pontos} pontos</li>)}
             </ol>
           )}
         </>
@@ -13512,7 +13528,7 @@ function AtletaDoDia({ membros, acessos, faturas = [], dadosGinasio }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Atleta do Dia</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Quem treinou nesse dia e tem mais dias de treino no mês. Homens e mulheres separados.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Entre quem treinou nesse dia, ganha quem tem mais pontos no mês (10 por dia + 20 por semana com 4 ou mais dias). Homens e mulheres separados.</p>
         </div>
         <label className="text-xs text-slate-500">Dia
           <input type="date" value={dia} max={hoje} onChange={(e) => e.target.value && setDia(e.target.value)} className="block mt-1 rounded-lg ring-1 ring-slate-300 dark:ring-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100" />
@@ -13559,9 +13575,9 @@ function AtletaDoAno({ membros, acessos, faturas = [], dadosGinasio }) {
     const todos = [];
     (membros || []).forEach((m) => {
       const r = por.get(m.numero);
-      if (r) todos.push({ membro: m, dias: r.dias.size, primeiro: r.primeiro, fora: r.taxas > 0 });
+      if (r) todos.push({ membro: m, dias: r.dias.size, pontos: calcularPontos(r.dias), primeiro: r.primeiro, fora: r.taxas > 0 });
     });
-    const ordenar = (l) => l.sort((a, b) => b.dias - a.dias || a.primeiro.localeCompare(b.primeiro) || String(a.membro.nome).localeCompare(String(b.membro.nome)));
+    const ordenar = (l) => l.sort((a, b) => b.pontos - a.pontos || a.primeiro.localeCompare(b.primeiro) || String(a.membro.nome).localeCompare(String(b.membro.nome)));
     const el = todos.filter((x) => !x.fora);
     return {
       total: todos.length,
@@ -13582,17 +13598,17 @@ function AtletaDoAno({ membros, acessos, faturas = [], dadosGinasio }) {
             {lista[0].membro.foto ? <img src={lista[0].membro.foto} alt="" className="w-14 h-14 rounded-full object-cover" /> : <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center"><Award size={26} className="text-amber-500" /></div>}
             <div className="min-w-0">
               <p className="text-lg font-extrabold text-slate-900 dark:text-slate-100">🏆 {lista[0].membro.nome}</p>
-              <p className="text-xs text-slate-500">{lista[0].dias} dias de treino em {ano}</p>
+              <p className="text-xs text-slate-500">{lista[0].pontos} pontos ({lista[0].dias} dias de treino em {ano})</p>
             </div>
             {lista[0].membro.telefone && (
-              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 É o(a) Atleta do Ano ${ano} no ${nomeGinasio}, com ${lista[0].dias} dias de treino. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
+              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 É o(a) Atleta do Ano ${ano} no ${nomeGinasio}, com ${lista[0].pontos} pontos. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
                 <MessageSquare size={13} /> Parabéns
               </a>
             )}
           </div>
           {lista.length > 1 && (
             <ol start={2} className="text-sm text-slate-600 dark:text-slate-300 space-y-0.5 list-decimal pl-5">
-              {lista.slice(1, 10).map((x) => <li key={x.membro.id}>{x.membro.nome} — {x.dias} dias</li>)}
+              {lista.slice(1, 10).map((x) => <li key={x.membro.id}>{x.membro.nome} — {x.pontos} pontos ({x.dias} dias)</li>)}
             </ol>
           )}
         </>
@@ -13604,7 +13620,7 @@ function AtletaDoAno({ membros, acessos, faturas = [], dadosGinasio }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Atleta do Ano</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Quem treinou mais dias no ano. Homens e mulheres separados.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Ganha quem tem mais pontos no ano (10 por dia + 20 por semana com 4 ou mais dias). Homens e mulheres separados.</p>
         </div>
         <label className="text-xs text-slate-500">Ano
           <select value={ano} onChange={(e) => setAno(Number(e.target.value))} className="block mt-1 rounded-lg ring-1 ring-slate-300 dark:ring-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100">
