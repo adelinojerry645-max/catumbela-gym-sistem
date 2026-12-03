@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico, lerRecuperaveisDasCopias, esperaPorTravao, horarioFechado, repouso, FECHA_AS, ABRE_AS } from "./lib/estadoApp";
 import { QRCodeSVG } from "./lib/QRCodeSVG.jsx";
-import { prepararCorrida, gerarVideo, gerarCartaz, entregarFicheiro, videoSuportado } from "./videoAtleta.js";
+import { prepararCorrida, gerarVideo, gerarCartaz, gerarCartazDesafio, entregarFicheiro, videoSuportado } from "./videoAtleta.js";
 import { FOTOS_PLANOS, fotoDoPlano, PainelDono, ContasAPagar, ConfigPaginaPublica, EnviarPaginaPublica, contasUrgentes, maisUmMes, OpinioesAdmin, AlertasEstranhos, PontoEquilibrio, ComissoesPersonal, DesafiosMes } from "./extras.jsx";
 import { contextoErro } from "./lib/registoErros";
 import { protegerSenha, senhaConfere, estaProtegida, mensagemSenhaFraca } from "./lib/senhas";
@@ -13520,6 +13520,44 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
     perdeu: ["Já não consegue", "bg-slate-200 text-slate-600"],
     fora: ["Fora — taxa por pagar", "bg-red-100 text-red-700"],
   };
+  const [ficheiroPronto, setFicheiroPronto] = useState(null);
+  const [avisoImagem, setAvisoImagem] = useState("");
+  const fazerImagemDia = async () => {
+    setAvisoImagem("");
+    try {
+      const grupoDe = (cat, rotulo) => ({
+        rotulo,
+        linhas: linhas.filter((l) => l.estado !== "fora" && catDe(l) === cat).map((l) => ({ nome: l.membro.nome, detalhe: `${l.dias} dia${l.dias === 1 ? "" : "s"} · ${l.pontos} pts` })),
+      });
+      const blob = await gerarCartazDesafio({
+        nomeGinasio,
+        subtitulo: `Classificação em ${hoje.split("-").reverse().join("/")} · ${Math.min(decorridos, total)}/${total} dias`,
+        grupos: [grupoDe("M", "Homens"), grupoDe("F", "Mulheres")],
+        rodape: `${resumo.completaram} já completaram o desafio. Continuem! 💪`,
+        logoSrc: dadosGinasio?.logo,
+      });
+      setFicheiroPronto({ blob, nome: `desafio-natal-${hoje}.png` });
+    } catch (e) {
+      setAvisoImagem("Não foi possível criar a imagem neste aparelho.");
+    }
+  };
+  const partilharImagem = async (comoSMS) => {
+    const f = ficheiroPronto;
+    if (!f) return;
+    const texto = `🎄 Desafio de Natal — ${nomeGinasio}: classificação de ${hoje.split("-").reverse().join("/")} 🏆`;
+    try {
+      const ficheiro = new File([f.blob], f.nome, { type: f.blob.type });
+      if (navigator.canShare && navigator.canShare({ files: [ficheiro] })) {
+        await navigator.share({ files: [ficheiro], text: texto, title: f.nome });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+    await entregarFicheiro(f.blob, f.nome);
+    if (comoSMS) window.location.href = linkSMS("", texto);
+    else window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, "_blank", "noopener");
+  };
   const msgParabens = (l) => `Parabéns, ${l.membro.nome.split(" ")[0]}! 🎄🏆 Completou o Desafio de Natal da ${nomeGinasio} com ${l.dias} dias de treino! Passe na receção para receber o seu prémio: creatina, t-shirt e 1 semana grátis. 💪`;
   const msgTaxa = (l) => `Olá ${l.membro.nome.split(" ")[0]}! No Desafio de Natal da ${nomeGinasio}, quem tem taxa por pagar não participa. Passe na receção e pague a sua taxa para voltar ao desafio. 💪`;
 
@@ -13529,12 +13567,34 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
         <div className="flex items-center justify-between mb-4 print:hidden">
           <h2 className="font-bold text-lg">🎄 Desafio de Natal</h2>
           <div className="flex items-center gap-2">
+            {comecou && (
+              <button onClick={fazerImagemDia} className="flex items-center gap-1.5 text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-lg px-3 py-2">
+                <Download size={15} /> Foto do dia
+              </button>
+            )}
             <button onClick={() => window.print()} className="flex items-center gap-1.5 text-sm font-semibold bg-tema-500 text-white rounded-lg px-3 py-2">
               <Printer size={15} /> Imprimir / Guardar PDF
             </button>
             <button onClick={onFechar}><X size={20} className="text-slate-400" /></button>
           </div>
         </div>
+
+        {avisoImagem && <p className="print:hidden text-sm rounded-lg px-3 py-2 mb-3 bg-red-50 text-red-700">{avisoImagem}</p>}
+        {ficheiroPronto && (
+          <div className="print:hidden bg-emerald-50 ring-1 ring-emerald-200 rounded-xl px-3 py-3 mb-3 flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold text-emerald-800 w-full">Foto pronta. Escolha como enviar:</p>
+            <button onClick={() => partilharImagem(false)} className="flex items-center gap-1.5 text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-2">
+              <MessageSquare size={15} /> Enviar no WhatsApp
+            </button>
+            <button onClick={() => partilharImagem(true)} className="flex items-center gap-1.5 text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-lg px-3 py-2">
+              <Send size={15} /> Enviar por SMS
+            </button>
+            <button onClick={() => entregarFicheiro(ficheiroPronto.blob, ficheiroPronto.nome)} className="flex items-center gap-1.5 text-sm font-semibold bg-white ring-1 ring-slate-200 text-slate-700 rounded-lg px-3 py-2">
+              <Download size={15} /> Guardar
+            </button>
+            <button onClick={() => setFicheiroPronto(null)} className="text-xs text-slate-400 ml-auto">Fechar</button>
+          </div>
+        )}
 
         <div className="flex items-center gap-3 border-b pb-3 mb-4">
           {dadosGinasio?.logo && <img src={dadosGinasio.logo} alt="Logótipo" className="h-10" />}

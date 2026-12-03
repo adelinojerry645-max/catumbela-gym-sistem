@@ -375,6 +375,41 @@ export async function gerarCartaz({ meta, top, logoSrc }) {
   return new Promise((res) => canvas.toBlob((b) => res(b), "image/png"));
 }
 
+// Cartaz (PNG 1080x1350) do Desafio de Natal: classificação do dia, homens e mulheres.
+export async function gerarCartazDesafio({ nomeGinasio, subtitulo, grupos, rodape, logoSrc }) {
+  limparCaches();
+  const logo = await carregarLogo(logoSrc);
+  const canvas = document.createElement("canvas");
+  canvas.width = W; canvas.height = 1350;
+  const ctx = canvas.getContext("2d");
+  ctx.save(); fundo(ctx); ctx.restore();
+  desenharLogo(ctx, logo, W / 2 - 60, 40, 120);
+  texto(ctx, (nomeGinasio || "CATUMBELA GYM").toUpperCase(), W / 2, 220, 34, "#ffffff", 800, "center");
+  texto(ctx, "DESAFIO DE NATAL", W / 2, 305, 84, "#0f172a", 800, "center");
+  texto(ctx, subtitulo || "", W / 2, 360, 32, "#ffffff", 600, "center");
+  let y = 410;
+  grupos.forEach((g) => {
+    caixa(ctx, 70, y, 360, 56, 28, "#ffffff", false);
+    texto(ctx, g.rotulo.toUpperCase(), 250, y + 29, 30, "#0f172a", 800, "center", "middle");
+    y += 76;
+    if (g.linhas.length === 0) {
+      texto(ctx, "Ainda sem atletas", 90, y + 40, 30, "#ffffff", 600);
+      y += 80;
+    }
+    g.linhas.slice(0, 4).forEach((l, i) => {
+      caixa(ctx, 70, y, W - 140, 66, 22, i === 0 ? "#f59e0b" : "#fff");
+      const corTxt = i === 0 ? "#fff" : "#0f172a";
+      texto(ctx, `${i + 1}.`, 105, y + 34, 30, corTxt, 800, "center", "middle");
+      texto(ctx, cortar(ctx, titulo(l.nome), 620, 30, 700), 150, y + 42, 30, corTxt, 700);
+      texto(ctx, l.detalhe, W - 100, y + 34, 26, corTxt, 700, "right", "middle");
+      y += 76;
+    });
+    y += 14;
+  });
+  texto(ctx, rodape || "Parabéns a todos! Continuem a dar tudo.", W / 2, 1300, 30, "#ffffff", 600, "center");
+  return new Promise((res) => canvas.toBlob((b) => res(b), "image/png"));
+}
+
 export async function entregarFicheiro(blob, nome) {
   try {
     const f = new File([blob], nome, { type: blob.type });
