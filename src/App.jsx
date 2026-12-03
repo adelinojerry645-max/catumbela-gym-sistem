@@ -13480,6 +13480,7 @@ function AtletaDoDia({ membros, acessos, faturas = [], dadosGinasio }) {
     const todos = [];
     let treinaramHoje = 0;
     (membros || []).forEach((m) => {
+      if (m.isento) return; // colaborador: não concorre
       const r = por.get(m.numero);
       if (!r || !r.entradaDia) return;
       treinaramHoje += 1;
@@ -13574,6 +13575,7 @@ function AtletaDoAno({ membros, acessos, faturas = [], dadosGinasio }) {
     });
     const todos = [];
     (membros || []).forEach((m) => {
+      if (m.isento) return; // colaborador: não concorre
       const r = por.get(m.numero);
       if (r) todos.push({ membro: m, dias: r.dias.size, pontos: calcularPontos(r.dias), primeiro: r.primeiro, fora: r.taxas > 0 });
     });
@@ -13677,6 +13679,7 @@ function calcularDesafioNatal(membros, acessos, faturas, hojeISO) {
   const decorridos = diasValidosDesafio.filter((d) => d <= hojeISO).length;
   const linhas = [];
   (membros || []).forEach((m) => {
+    if (m.isento) return; // colaborador: não concorre
     const r = porNumero.get(m.numero);
     if (!r || r.dias.size === 0) return;
     const dias = r.dias.size;
@@ -13921,6 +13924,7 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
   const rankingTodos = useMemo(() => {
     const limiteHoras = Number(dadosGinasio?.limiteHorasSessao) || 2;
     return membros
+      .filter((m) => !m.isento) // colaboradores não concorrem
       .map((m) => {
         // Todas as entradas do mês (com ou sem saída registada) — um dia em que
         // a receção esqueceu a saída continua a ser um dia treinado.
