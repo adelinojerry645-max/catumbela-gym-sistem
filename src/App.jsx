@@ -13432,247 +13432,6 @@ function RelatorioHorarioColaboradores({ contas, registosPonto, dadosGinasio, on
   );
 }
 
-// Pontos: 10 por dia de treino + 20 de bónus por cada semana (seg–sáb) com 4+ dias.
-const PONTOS_DIA = 10, PONTOS_SEMANA = 20, DIAS_SEMANA_BONUS = 4;
-function calcularPontos(diasSet) {
-  const semanas = new Map();
-  diasSet.forEach((d) => {
-    const dt = new Date(d + "T12:00:00");
-    const dow = dt.getDay();
-    dt.setDate(dt.getDate() - ((dow + 6) % 7));
-    const k = dataLocalISO(dt);
-    semanas.set(k, (semanas.get(k) || 0) + 1);
-  });
-  let bonus = 0;
-  semanas.forEach((n) => { if (n >= DIAS_SEMANA_BONUS) bonus += PONTOS_SEMANA; });
-  return diasSet.size * PONTOS_DIA + bonus;
-}
-
-function JanelaRelatorio({ onFechar, dadosGinasio, titulo, children }) {
-  return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center p-3 overflow-y-auto print:bg-white print:static print:p-0">
-      <div className="relative w-full max-w-3xl my-4 rounded-2xl bg-white dark:bg-slate-900 p-4 sm:p-6 text-slate-800 dark:text-slate-100 area-imprimivel print:rounded-none print:my-0">
-        <div className="flex items-center justify-end gap-2 mb-3 print:hidden">
-          <button onClick={() => window.print()} className="flex items-center gap-1.5 text-sm font-semibold bg-tema-500 text-white rounded-lg px-3 py-2">
-            <Printer size={15} /> Imprimir / Guardar PDF
-          </button>
-          <button onClick={onFechar} aria-label="Fechar"><X size={20} className="text-slate-400" /></button>
-        </div>
-        <div className="hidden print:flex items-center gap-3 border-b pb-3 mb-4">
-          {dadosGinasio?.logo && <img src={dadosGinasio.logo} alt="Logótipo" className="h-10" />}
-          <div>
-            <h1 className="text-xl font-extrabold">{dadosGinasio?.nome || "Catumbela Gym"}</h1>
-            <p className="text-xs text-slate-500">{titulo} · gerado em {new Date().toLocaleDateString("pt-PT")}</p>
-          </div>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-// ───────────── Atleta do Dia ─────────────
-// Entre quem treinou nesse dia, ganha quem tem MAIS dias de treino no mês até
-// esse dia (constância). Empate: quem chegou mais cedo nesse dia. Homens e
-// mulheres separados. Quem tem taxa por pagar não entra.
-function AtletaDoDia({ membros, acessos, faturas = [], dadosGinasio }) {
-  const hoje = dataLocalISO(new Date());
-  const [dia, setDia] = useState(hoje);
-  const nomeGinasio = dadosGinasio?.nome || "Catumbela Gym";
-  const dmy = (iso) => String(iso).split("-").reverse().join("/");
-  const resultado = useMemo(() => {
-    const mes = dia.slice(0, 7);
-    const taxaPorPagar = (a) => {
-      if (!a.taxaSessaoLongaFatura) return false;
-      const fat = (faturas || []).find((f) => f.numero === a.taxaSessaoLongaFatura);
-      if (!fat || fat.estado === "paga") return false;
-      const pago = (fat.pagamentosParciais || []).reduce((t, x) => t + Number(x.valor || 0), 0);
-      return pago < Number(fat.valor || 0);
-    };
-    const por = new Map();
-    (acessos || []).forEach((a) => {
-      if (!a || !a.numero || !a.entrada) return;
-      const d = String(a.data || "").slice(0, 10);
-      if (d.slice(0, 7) !== mes || d > dia) return;
-      let r = por.get(a.numero);
-      if (!r) { r = { dias: new Set(), entradaDia: null, taxas: 0 }; por.set(a.numero, r); }
-      r.dias.add(d);
-      if (d === dia && (!r.entradaDia || a.entrada < r.entradaDia)) r.entradaDia = a.entrada;
-      if (taxaPorPagar(a)) r.taxas += 1;
-    });
-    const todos = [];
-    let treinaramHoje = 0;
-    (membros || []).forEach((m) => {
-      if (m.isento) return; // colaborador: não concorre
-      const r = por.get(m.numero);
-      if (!r || !r.entradaDia) return;
-      treinaramHoje += 1;
-      todos.push({ membro: m, dias: r.dias.size, pontos: calcularPontos(r.dias), entradaDia: r.entradaDia, fora: r.taxas > 0 });
-    });
-    const ordenar = (l) => l.sort((a, b) => b.pontos - a.pontos || String(a.entradaDia).localeCompare(String(b.entradaDia)) || String(a.membro.nome).localeCompare(String(b.membro.nome)));
-    const elegiveis = todos.filter((x) => !x.fora);
-    return {
-      treinaramHoje,
-      foraPorTaxa: todos.filter((x) => x.fora).length,
-      M: ordenar(elegiveis.filter((x) => x.membro.sexo === "M")),
-      F: ordenar(elegiveis.filter((x) => x.membro.sexo === "F")),
-      sem: ordenar(elegiveis.filter((x) => x.membro.sexo !== "M" && x.membro.sexo !== "F")),
-    };
-  }, [membros, acessos, faturas, dia]);
-  const bloco = (titulo, lista) => (
-    <div className="rounded-2xl ring-1 ring-slate-200 dark:ring-slate-700 bg-white dark:bg-slate-800 p-4">
-      <p className="text-xs font-bold uppercase tracking-wide text-amber-600 mb-2">{titulo}</p>
-      {lista.length === 0 ? (
-        <p className="text-sm text-slate-400">Ninguém nesta categoria treinou neste dia.</p>
-      ) : (
-        <>
-          <div className="flex items-center gap-3 mb-3">
-            {lista[0].membro.foto ? <img src={lista[0].membro.foto} alt="" className="w-14 h-14 rounded-full object-cover" /> : <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center"><Award size={26} className="text-amber-500" /></div>}
-            <div className="min-w-0">
-              <p className="text-lg font-extrabold text-slate-900 dark:text-slate-100">🏆 {lista[0].membro.nome}</p>
-              <p className="text-xs text-slate-500">{lista[0].pontos} pontos ({lista[0].dias} dia{lista[0].dias === 1 ? "" : "s"} no mês) · entrou às {lista[0].entradaDia}</p>
-            </div>
-            {lista[0].membro.telefone && (
-              <div className="ml-auto flex gap-2 shrink-0 print:hidden">
-              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 Foi o(a) Atleta do Dia (${dmy(dia)}) no ${nomeGinasio}, com ${lista[0].pontos} pontos este mês. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
-                <MessageSquare size={13} /> Parabéns
-              </a>
-              <a href={linkSMS(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 Foi o(a) Atleta do Dia (${dmy(dia)}) no ${nomeGinasio}, com ${lista[0].pontos} pontos este mês. Continue assim! 💪`)} className="flex items-center gap-1 text-xs font-semibold bg-amber-500 text-white rounded-lg px-3 py-2 shrink-0">
-                <Send size={13} /> SMS
-              </a>
-              </div>
-            )}
-          </div>
-          {lista.length > 1 && (
-            <ol className="text-sm text-slate-600 dark:text-slate-300 space-y-0.5 list-decimal pl-5">
-              {lista.slice(1, 5).map((x) => <li key={x.membro.id}>{x.membro.nome} — {x.pontos} pontos</li>)}
-            </ol>
-          )}
-        </>
-      )}
-    </div>
-  );
-  return (
-    <div className="space-y-4 max-w-3xl">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Atleta do Dia</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Entre quem treinou nesse dia, ganha quem tem mais pontos no mês (10 por dia + 20 por semana com 4 ou mais dias). Homens e mulheres separados.</p>
-        </div>
-        <label className="text-xs text-slate-500 print:hidden">Dia
-          <input type="date" value={dia} max={hoje} onChange={(e) => e.target.value && setDia(e.target.value)} className="block mt-1 rounded-lg ring-1 ring-slate-300 dark:ring-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100" />
-        </label>
-      </div>
-      <p className="text-sm text-slate-600 dark:text-slate-300">{dmy(dia)}: <strong>{resultado.treinaramHoje}</strong> atleta{resultado.treinaramHoje === 1 ? "" : "s"} treinou{resultado.treinaramHoje === 1 ? "" : "ram"}{resultado.foraPorTaxa > 0 ? ` · ${resultado.foraPorTaxa} fora por taxa por pagar` : ""}.</p>
-      <div className="grid md:grid-cols-2 gap-3">
-        {bloco("Homem do dia", resultado.M)}
-        {bloco("Mulher do dia", resultado.F)}
-      </div>
-      {resultado.sem.length > 0 && (
-        <p className="text-xs text-slate-500">{resultado.sem.length} atleta(s) sem o sexo definido na ficha não entram na escolha: {resultado.sem.slice(0, 6).map((x) => x.membro.nome).join(", ")}{resultado.sem.length > 6 ? "…" : ""}. Defina o sexo em Relatórios › Melhor atleta do mês.</p>
-      )}
-    </div>
-  );
-}
-
-// ───────────── Atleta do Ano ─────────────
-// Ganha quem tem MAIS dias de treino no ano. Empate: quem treinou mais cedo
-// (primeiro dia do ano). Homens e mulheres separados. Taxa por pagar = fora.
-function AtletaDoAno({ membros, acessos, faturas = [], dadosGinasio }) {
-  const anoAtual = new Date().getFullYear();
-  const [ano, setAno] = useState(anoAtual);
-  const nomeGinasio = dadosGinasio?.nome || "Catumbela Gym";
-  const resultado = useMemo(() => {
-    const taxaPorPagar = (a) => {
-      if (!a.taxaSessaoLongaFatura) return false;
-      const fat = (faturas || []).find((f) => f.numero === a.taxaSessaoLongaFatura);
-      if (!fat || fat.estado === "paga") return false;
-      const pago = (fat.pagamentosParciais || []).reduce((t, x) => t + Number(x.valor || 0), 0);
-      return pago < Number(fat.valor || 0);
-    };
-    const por = new Map();
-    (acessos || []).forEach((a) => {
-      if (!a || !a.numero || !a.entrada) return;
-      const d = String(a.data || "").slice(0, 10);
-      if (d.slice(0, 4) !== String(ano)) return;
-      let r = por.get(a.numero);
-      if (!r) { r = { dias: new Set(), primeiro: d, taxas: 0 }; por.set(a.numero, r); }
-      r.dias.add(d);
-      if (d < r.primeiro) r.primeiro = d;
-      if (taxaPorPagar(a)) r.taxas += 1;
-    });
-    const todos = [];
-    (membros || []).forEach((m) => {
-      if (m.isento) return; // colaborador: não concorre
-      const r = por.get(m.numero);
-      if (r) todos.push({ membro: m, dias: r.dias.size, pontos: calcularPontos(r.dias), primeiro: r.primeiro, fora: r.taxas > 0 });
-    });
-    const ordenar = (l) => l.sort((a, b) => b.pontos - a.pontos || a.primeiro.localeCompare(b.primeiro) || String(a.membro.nome).localeCompare(String(b.membro.nome)));
-    const el = todos.filter((x) => !x.fora);
-    return {
-      total: todos.length,
-      fora: todos.filter((x) => x.fora).length,
-      M: ordenar(el.filter((x) => x.membro.sexo === "M")),
-      F: ordenar(el.filter((x) => x.membro.sexo === "F")),
-      sem: el.filter((x) => x.membro.sexo !== "M" && x.membro.sexo !== "F"),
-    };
-  }, [membros, acessos, faturas, ano]);
-  const bloco = (titulo, lista) => (
-    <div className="rounded-2xl ring-1 ring-slate-200 dark:ring-slate-700 bg-white dark:bg-slate-800 p-4">
-      <p className="text-xs font-bold uppercase tracking-wide text-amber-600 mb-2">{titulo}</p>
-      {lista.length === 0 ? (
-        <p className="text-sm text-slate-400">Ainda ninguém nesta categoria.</p>
-      ) : (
-        <>
-          <div className="flex items-center gap-3 mb-3">
-            {lista[0].membro.foto ? <img src={lista[0].membro.foto} alt="" className="w-14 h-14 rounded-full object-cover" /> : <div className="w-14 h-14 rounded-full bg-amber-100 flex items-center justify-center"><Award size={26} className="text-amber-500" /></div>}
-            <div className="min-w-0">
-              <p className="text-lg font-extrabold text-slate-900 dark:text-slate-100">🏆 {lista[0].membro.nome}</p>
-              <p className="text-xs text-slate-500">{lista[0].pontos} pontos ({lista[0].dias} dias de treino em {ano})</p>
-            </div>
-            {lista[0].membro.telefone && (
-              <div className="ml-auto flex gap-2 shrink-0 print:hidden">
-              <a href={linkWhatsApp(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 É o(a) Atleta do Ano ${ano} no ${nomeGinasio}, com ${lista[0].pontos} pontos. Continue assim! 💪`)} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-semibold bg-emerald-600 text-white rounded-lg px-3 py-2 shrink-0">
-                <MessageSquare size={13} /> Parabéns
-              </a>
-              <a href={linkSMS(lista[0].membro.telefone, `Parabéns, ${String(lista[0].membro.nome).split(" ")[0]}! 🏆 É o(a) Atleta do Ano ${ano} no ${nomeGinasio}, com ${lista[0].pontos} pontos. Continue assim! 💪`)} className="flex items-center gap-1 text-xs font-semibold bg-amber-500 text-white rounded-lg px-3 py-2 shrink-0">
-                <Send size={13} /> SMS
-              </a>
-              </div>
-            )}
-          </div>
-          {lista.length > 1 && (
-            <ol start={2} className="text-sm text-slate-600 dark:text-slate-300 space-y-0.5 list-decimal pl-5">
-              {lista.slice(1, 10).map((x) => <li key={x.membro.id}>{x.membro.nome} — {x.pontos} pontos ({x.dias} dias)</li>)}
-            </ol>
-          )}
-        </>
-      )}
-    </div>
-  );
-  return (
-    <div className="space-y-4 max-w-3xl">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">Atleta do Ano</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Ganha quem tem mais pontos no ano (10 por dia + 20 por semana com 4 ou mais dias). Homens e mulheres separados.</p>
-        </div>
-        <label className="text-xs text-slate-500 print:hidden">Ano
-          <select value={ano} onChange={(e) => setAno(Number(e.target.value))} className="block mt-1 rounded-lg ring-1 ring-slate-300 dark:ring-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-800 dark:text-slate-100">
-            {[anoAtual, anoAtual - 1, anoAtual - 2].map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
-        </label>
-      </div>
-      <p className="text-sm text-slate-600 dark:text-slate-300"><strong>{resultado.total}</strong> atletas treinaram em {ano}{resultado.fora > 0 ? ` · ${resultado.fora} fora por taxa por pagar` : ""}.</p>
-      <div className="grid md:grid-cols-2 gap-3">
-        {bloco("Homem do ano", resultado.M)}
-        {bloco("Mulher do ano", resultado.F)}
-      </div>
-      {resultado.sem.length > 0 && <p className="text-xs text-slate-500">{resultado.sem.length} atleta(s) sem o sexo definido não entram na escolha.</p>}
-    </div>
-  );
-}
-
 // ───────────── Desafio de Natal (3 a 23 de Dezembro de 2026) ─────────────
 // Treinar TODOS os dias de segunda a sábado (domingos não contam). A contagem
 // é pela ENTRADA do atleta no ginásio (Controlo de Acessos). Quem tiver taxa
@@ -13942,11 +13701,12 @@ function DesafiosComNatal({ desafios, setDesafios, membros, acessos, faturas, da
   );
 }
 
-function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, dadosGinasio, onFechar, onDefinirSexo, faturas = [] }) {
+function MelhorAtleta({ modoInicial = "mes", membros, acessos, historicoCargas, avaliacoesFisicas, dadosGinasio, onFechar, onDefinirSexo, faturas = [] }) {
   const [mesEscolhido, setMesEscolhido] = useState(mesLocalISO(new Date()));
   // Período do ranking: um mês inteiro, ou uma semana (segunda a domingo) —
   // escolhe-se qualquer dia e o sistema calcula a semana a que ele pertence.
-  const [modoPeriodo, setModoPeriodo] = useState("mes"); // "mes" | "semana"
+  const [modoPeriodo, setModoPeriodo] = useState(modoInicial === "dia" || modoInicial === "ano" ? modoInicial : "mes"); // "dia" | "semana" | "mes" | "ano"
+  const [anoEscolhido, setAnoEscolhido] = useState(new Date().getFullYear());
   const [diaSemanaRef, setDiaSemanaRef] = useState(dataLocalISO(new Date()));
   const { semanaIni, semanaFim } = (() => {
     const d = new Date((diaSemanaRef || dataLocalISO(new Date())) + "T12:00:00");
@@ -13957,6 +13717,8 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
   })();
   const noPeriodo = (dataISO) => {
     const dia = String(dataISO || "").slice(0, 10);
+    if (modoPeriodo === "dia") return dia === diaSemanaRef;
+    if (modoPeriodo === "ano") return dia.startsWith(String(anoEscolhido));
     return modoPeriodo === "semana" ? dia >= semanaIni && dia <= semanaFim : dia.startsWith(mesEscolhido);
   };
   const dmy = (iso) => iso.split("-").reverse().slice(0, 2).join("/");
@@ -14045,7 +13807,7 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
         if (aTaxada !== bTaxada) return aTaxada ? 1 : -1;
         return b.pontuacao - a.pontuacao;
       });
-  }, [membros, acessos, historicoCargas, avaliacoesFisicas, mesEscolhido, modoPeriodo, semanaIni, semanaFim, dadosGinasio, faturas]);
+  }, [membros, acessos, historicoCargas, avaliacoesFisicas, mesEscolhido, modoPeriodo, semanaIni, semanaFim, diaSemanaRef, anoEscolhido, dadosGinasio, faturas]);
 
   const contagemCategoria = { M: 0, F: 0, sem: 0 };
   rankingTodos.forEach((r) => { contagemCategoria[r.membro.sexo === "M" || r.membro.sexo === "F" ? r.membro.sexo : "sem"] += 1; });
@@ -14054,10 +13816,17 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
   const ranking = rankingTodos.filter((r) => (categoria === "sem" ? r.membro.sexo !== "M" && r.membro.sexo !== "F" : r.membro.sexo === categoria));
   const rotuloCat = categoria === "F" ? "Mulheres" : categoria === "M" ? "Homens" : "Sem sexo definido";
   const vencedor = ranking[0];
+  const dmyCompleto = (iso) => String(iso).split("-").reverse().join("/");
   const nomeMes = modoPeriodo === "semana"
     ? `a semana de ${dmy(semanaIni)} a ${dmy(semanaFim)}`
-    : new Date(`${mesEscolhido}-01T00:00:00`).toLocaleDateString("pt-PT", { month: "long", year: "numeric" });
-  const deNomeMes = modoPeriodo === "semana" ? nomeMes : `de ${nomeMes}`;
+    : modoPeriodo === "dia"
+      ? dmyCompleto(diaSemanaRef)
+      : modoPeriodo === "ano"
+        ? String(anoEscolhido)
+        : new Date(`${mesEscolhido}-01T00:00:00`).toLocaleDateString("pt-PT", { month: "long", year: "numeric" });
+  const deNomeMes = modoPeriodo === "semana" ? nomeMes : modoPeriodo === "dia" ? `do dia ${nomeMes}` : `de ${nomeMes}`;
+  const tituloAtleta = { dia: "Atleta do dia", semana: "Melhor atleta da semana", mes: "Melhor atleta do mês", ano: "Atleta do ano" }[modoPeriodo];
+  const tituloMaiusc = tituloAtleta.charAt(0).toUpperCase() + tituloAtleta.slice(1);
   const [aVerCartaz, setAVerCartaz] = useState(false);
   const [progressoVideo, setProgressoVideo] = useState(null); // null = parado, 0..1 = a gravar
   const [avisoMidia, setAvisoMidia] = useState("");
@@ -14068,7 +13837,7 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
   const enviarWhatsApp = async () => {
     const f = ficheiroPronto;
     if (!f) return;
-    const texto = `${f.tipo === "video" ? "Corrida" : "Cartaz"} do Melhor Atleta (${rotuloCat}) ${deNomeMes} — ${dadosGinasio?.nome || "Catumbela Gym"} 🏆`;
+    const texto = `${f.tipo === "video" ? "Corrida" : "Cartaz"} do ${tituloMaiusc} (${rotuloCat}) ${deNomeMes} — ${dadosGinasio?.nome || "Catumbela Gym"} 🏆`;
     try {
       const ficheiro = new File([f.blob], f.nome, { type: f.blob.type });
       if (navigator.canShare && navigator.canShare({ files: [ficheiro] })) {
@@ -14088,7 +13857,12 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
     const limite = Number(dadosGinasio?.limiteHorasSessao) || 2;
     const hoje = dataLocalISO(new Date());
     let dias = [];
-    if (modoPeriodo === "semana") {
+    if (modoPeriodo === "dia") {
+      dias.push(diaSemanaRef);
+    } else if (modoPeriodo === "ano") {
+      const d = new Date(`${anoEscolhido}-01-01T12:00:00`);
+      while (d.getFullYear() === anoEscolhido) { dias.push(dataLocalISO(d)); d.setDate(d.getDate() + 1); }
+    } else if (modoPeriodo === "semana") {
       const d = new Date(semanaIni + "T12:00:00");
       for (let i = 0; i < 7; i++) { dias.push(dataLocalISO(d)); d.setDate(d.getDate() + 1); }
     } else {
@@ -14113,12 +13887,12 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
       nomeGinasio: dadosGinasio?.nome || "Catumbela Gym",
       categoria: rotuloCat,
       periodo: nomeMes.charAt(0).toUpperCase() + nomeMes.slice(1),
-      doPeriodo: modoPeriodo === "semana" ? "da Semana" : `do Mês de ${nomeMes.split(" ")[0].charAt(0).toUpperCase() + nomeMes.split(" ")[0].slice(1)}`,
+      doPeriodo: modoPeriodo === "semana" ? "da Semana" : modoPeriodo === "dia" ? `do Dia ${nomeMes}` : modoPeriodo === "ano" ? `do Ano ${nomeMes}` : `do Mês de ${nomeMes.split(" ")[0].charAt(0).toUpperCase() + nomeMes.split(" ")[0].slice(1)}`,
       rotuloDia: (iso) => (modoPeriodo === "semana"
         ? new Date(iso + "T12:00:00").toLocaleDateString("pt-PT", { weekday: "short", day: "numeric" }).replace(".", "")
-        : `Dia ${Number(iso.slice(8))}`),
+        : modoPeriodo === "ano" ? `${iso.slice(8)}/${iso.slice(5, 7)}` : `Dia ${Number(iso.slice(8))}`),
       vencedor: vencedor?.membro.nome || "",
-      rotuloVencedor: modoPeriodo === "semana" ? "MELHOR ATLETA DA SEMANA" : "MELHOR ATLETA DO MÊS",
+      rotuloVencedor: tituloAtleta.toUpperCase(),
     };
     return { dias, atletas, meta };
   };
@@ -14165,7 +13939,7 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
       ...(vencedor.reducaoGordura > 0 ? [{ label: "Redução de gordura", valor: `-${vencedor.reducaoGordura.toFixed(1)}%` }] : []),
     ];
     const iniciais = vencedor.membro.nome.split(" ").map((s) => s[0]).slice(0, 2).join("").toUpperCase();
-    const mensagemVencedor = `Parabéns, ${vencedor.membro.nome.split(" ")[0]}! 🏆 Foste eleito(a) Melhor Atleta (${rotuloCat}) ${deNomeMes} na ${dadosGinasio?.nome || "Catumbela Gym"}! Passa na receção para receber o teu prémio: um plano de treino semanal. Continua assim 💪`;
+    const mensagemVencedor = `Parabéns, ${vencedor.membro.nome.split(" ")[0]}! 🏆 Foste eleito(a) ${tituloMaiusc} (${rotuloCat}) ${deNomeMes} na ${dadosGinasio?.nome || "Catumbela Gym"}! Passa na receção para receber o teu prémio: um plano de treino semanal. Continua assim 💪`;
     return (
       <div className="fixed inset-0 bg-black/60 z-50 overflow-y-auto">
         <div className="flex items-center justify-center gap-2 py-4 print:hidden flex-wrap">
@@ -14200,7 +13974,7 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
 
             <div className="relative h-full flex flex-col items-center text-center px-8 py-10 text-white">
               <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.2em] uppercase text-amber-300">
-                <Award size={16} /> Melhor atleta
+                <Award size={16} /> {tituloMaiusc}
               </div>
               <p className="text-xs text-white/70 mt-1 mb-6 capitalize">{nomeMes}</p>
 
@@ -14244,7 +14018,7 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
     <div className="fixed inset-0 bg-black/50 z-50 overflow-y-auto print:bg-white print:static">
       <div className="max-w-2xl mx-auto bg-white my-4 rounded-2xl print:rounded-none print:my-0 p-6 text-slate-800 area-imprimivel">
         <div className="flex items-center justify-between mb-4 print:hidden">
-          <h2 className="font-bold text-lg">Melhor atleta {modoPeriodo === "semana" ? "da semana" : "do mês"}</h2>
+          <h2 className="font-bold text-lg">{tituloMaiusc}</h2>
           <div className="flex items-center gap-2">
             {ranking.length > 0 && (
               <button onClick={() => setAVerCartaz(true)} className="flex items-center gap-1.5 text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-lg px-3 py-2">
@@ -14267,14 +14041,14 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
             )}
             {ranking.length > 0 && vencedor.membro.telefone && (<>
               <a
-                href={linkWhatsApp(vencedor.membro.telefone, `Parabéns, ${vencedor.membro.nome.split(" ")[0]}! 🏆 Foste eleito(a) Melhor Atleta (${rotuloCat}) ${deNomeMes} na ${dadosGinasio?.nome || "Catumbela Gym"}! Passa na receção para receber o teu prémio: um plano de treino semanal. Continua assim 💪`)}
+                href={linkWhatsApp(vencedor.membro.telefone, `Parabéns, ${vencedor.membro.nome.split(" ")[0]}! 🏆 Foste eleito(a) ${tituloMaiusc} (${rotuloCat}) ${deNomeMes} na ${dadosGinasio?.nome || "Catumbela Gym"}! Passa na receção para receber o teu prémio: um plano de treino semanal. Continua assim 💪`)}
                 target="_blank" rel="noreferrer"
                 className="flex items-center gap-1.5 text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-3 py-2"
               >
                 <MessageSquare size={15} /> WhatsApp ao vencedor
               </a>
             <a
-                href={linkSMS(vencedor.membro.telefone, `Parabéns, ${vencedor.membro.nome.split(" ")[0]}! 🏆 Foste eleito(a) Melhor Atleta (${rotuloCat}) ${deNomeMes} na ${dadosGinasio?.nome || "Catumbela Gym"}! Passa na receção para receber o teu prémio: um plano de treino semanal. Continua assim 💪`)}
+                href={linkSMS(vencedor.membro.telefone, `Parabéns, ${vencedor.membro.nome.split(" ")[0]}! 🏆 Foste eleito(a) ${tituloMaiusc} (${rotuloCat}) ${deNomeMes} na ${dadosGinasio?.nome || "Catumbela Gym"}! Passa na receção para receber o teu prémio: um plano de treino semanal. Continua assim 💪`)}
                 
                 className="flex items-center gap-1.5 text-sm font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded-lg px-3 py-2"
               >
@@ -14310,20 +14084,32 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
           {dadosGinasio?.logo && <img src={dadosGinasio.logo} alt="Logótipo" className="h-10" />}
           <div>
             <h1 className="text-xl font-extrabold">{dadosGinasio?.nome || "Catumbela Gym"}</h1>
-            <p className="text-xs text-slate-500">Melhor atleta ({rotuloCat}) {deNomeMes} — gerado em {new Date().toLocaleDateString("pt-PT")}</p>
+            <p className="text-xs text-slate-500">{tituloMaiusc} ({rotuloCat}) {deNomeMes} — gerado em {new Date().toLocaleDateString("pt-PT")}</p>
           </div>
         </div>
 
         <div className="print:hidden mb-4">
           <div className="flex gap-2 mb-2">
-            {[["mes", "Mês"], ["semana", "Semana"]].map(([id, rotulo]) => (
+            {[["dia", "Dia"], ["semana", "Semana"], ["mes", "Mês"], ["ano", "Ano"]].map(([id, rotulo]) => (
               <button key={id} onClick={() => setModoPeriodo(id)}
                 className={`text-sm font-semibold rounded-full px-4 py-1.5 ${modoPeriodo === id ? "bg-slate-800 text-white" : "ring-1 ring-slate-200 text-slate-600"}`}>
                 {rotulo}
               </button>
             ))}
           </div>
-          {modoPeriodo === "mes" ? (
+          {modoPeriodo === "dia" ? (
+            <>
+              <label className="text-xs font-medium text-slate-500">Dia</label>
+              <input type="date" value={diaSemanaRef} max={dataLocalISO(new Date())} onChange={(e) => e.target.value && setDiaSemanaRef(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-sm" />
+            </>
+          ) : modoPeriodo === "ano" ? (
+            <>
+              <label className="text-xs font-medium text-slate-500">Ano</label>
+              <select value={anoEscolhido} onChange={(e) => setAnoEscolhido(Number(e.target.value))} className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-sm">
+                {[0, 1, 2].map((i) => { const a = new Date().getFullYear() - i; return <option key={a} value={a}>{a}</option>; })}
+              </select>
+            </>
+          ) : modoPeriodo === "mes" ? (
             <>
               <label className="text-xs font-medium text-slate-500">Mês</label>
               <input type="month" value={mesEscolhido} onChange={(e) => e.target.value && setMesEscolhido(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-lg border border-slate-200 text-sm" />
@@ -14369,7 +14155,7 @@ function MelhorAtleta({ membros, acessos, historicoCargas, avaliacoesFisicas, da
             <div className="bg-amber-50 ring-1 ring-amber-200 rounded-xl p-4 mb-5 flex items-center gap-4">
               <Award size={36} className="text-amber-500 shrink-0" />
               <div>
-                <p className="text-xs font-bold text-amber-700 uppercase tracking-wide">Melhor atleta ({rotuloCat}) {deNomeMes}</p>
+                <p className="text-xs font-bold text-amber-700 uppercase tracking-wide">{tituloMaiusc} ({rotuloCat}) {deNomeMes}</p>
                 <p className="text-lg font-extrabold text-slate-900">{vencedor.membro.nome}</p>
                 <p className="text-sm text-slate-600">
                   {vencedor.diasTreinados} dia{vencedor.diasTreinados === 1 ? "" : "s"} treinados · {vencedor.horasTreino.toFixed(1)}h no total
@@ -14505,11 +14291,9 @@ function Relatorios({ membros, planos, produtos, pagamentosFeitos, acessos, cont
   const [mesEscolhido, setMesEscolhido] = useState(mesLocalISO(new Date())); // "YYYY-MM"
   const [aVerRelatorioMensal, setAVerRelatorioMensal] = useState(false);
   const [aVerEvolucaoTreino, setAVerEvolucaoTreino] = useState(false);
-  const [aVerMelhorAtleta, setAVerMelhorAtleta] = useState(false);
+  const [aVerMelhorAtleta, setAVerMelhorAtleta] = useState(false); // false | "mes" | "dia" | "ano"
   const [aVerDesafioNatal, setAVerDesafioNatal] = useState(false);
-  const [aVerAtletaDia, setAVerAtletaDia] = useState(false);
-  const [aVerAtletaAno, setAVerAtletaAno] = useState(false);
-  const [aVerRelatorioColaboradores, setAVerRelatorioColaboradores] = useState(false);
+    const [aVerRelatorioColaboradores, setAVerRelatorioColaboradores] = useState(false);
 
   // Produtos mais e menos vendidos — para saber o que reabastecer e o que
   // talvez já não valha a pena manter em stock.
@@ -15001,19 +14785,19 @@ const exportarMembros = () => {
             <Award size={15} /> Desafio de Natal (PDF)
           </button>
           <button
-            onClick={() => setAVerAtletaDia(true)}
+            onClick={() => setAVerMelhorAtleta("dia")}
             className="flex items-center justify-center gap-2 ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
           >
             <Award size={15} /> Atleta do Dia (PDF)
           </button>
           <button
-            onClick={() => setAVerAtletaAno(true)}
+            onClick={() => setAVerMelhorAtleta("ano")}
             className="flex items-center justify-center gap-2 ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
           >
             <Award size={15} /> Atleta do Ano (PDF)
           </button>
           <button
-            onClick={() => setAVerMelhorAtleta(true)}
+            onClick={() => setAVerMelhorAtleta("mes")}
             className="flex items-center justify-center gap-2 ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 text-sm font-semibold px-4 py-2.5 rounded-lg"
           >
             <Award size={15} /> Melhor atleta do mês (PDF)
@@ -15055,20 +14839,9 @@ const exportarMembros = () => {
         />
       )}
 
-      {aVerAtletaDia && (
-        <JanelaRelatorio onFechar={() => setAVerAtletaDia(false)} dadosGinasio={dadosGinasio} titulo="Atleta do Dia">
-          <AtletaDoDia membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
-        </JanelaRelatorio>
-      )}
-
-      {aVerAtletaAno && (
-        <JanelaRelatorio onFechar={() => setAVerAtletaAno(false)} dadosGinasio={dadosGinasio} titulo="Atleta do Ano">
-          <AtletaDoAno membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} />
-        </JanelaRelatorio>
-      )}
-
       {aVerMelhorAtleta && (
         <MelhorAtleta
+          modoInicial={aVerMelhorAtleta}
           membros={membros} acessos={acessos} historicoCargas={historicoCargas} avaliacoesFisicas={avaliacoesFisicas} dadosGinasio={dadosGinasio} faturas={faturas}
           onDefinirSexo={onDefinirSexo}
           onFechar={() => setAVerMelhorAtleta(false)}
