@@ -1914,8 +1914,12 @@ function Dashboard({ aSincronizar: aLigar, membros, produtos, pagamentosFeitos, 
   const saldoInicialTotal = [...movimentosCaixa, ...movimentosBancarios]
     .filter((m) => m.subtipo === "Saldo inicial")
     .reduce((s, m) => s + m.valor, 0);
-  const receitaTotal = pagamentosFeitos.reduce((s, p) => s + p.valor, 0) + saldoInicialTotal; // soma tudo, incluindo avulsos e saldo inicial
-  const custosTotal = custos.reduce((s, c) => s + c.valor, 0);
+  // "Lucro desde": quando definido (dadosGinasio.lucroDesde, AAAA-MM-DD), o lucro só conta
+  // receitas e custos a partir dessa data. Os registos antigos continuam guardados.
+  const lucroDesde = dadosGinasio?.lucroDesde || "";
+  const desdeLucro = (d) => !lucroDesde || String(d || "") >= lucroDesde;
+  const receitaTotal = pagamentosFeitos.filter((p) => desdeLucro(p.data)).reduce((s, p) => s + p.valor, 0) + (lucroDesde ? 0 : saldoInicialTotal); // soma tudo, incluindo avulsos e saldo inicial
+  const custosTotal = custos.filter((c) => desdeLucro(c.data)).reduce((s, c) => s + c.valor, 0);
   const lucro = receitaTotal - custosTotal;
 
   const hojeStr = dataLocalISO(new Date());
@@ -2055,7 +2059,7 @@ function Dashboard({ aSincronizar: aLigar, membros, produtos, pagamentosFeitos, 
         <CartaoDashboard icon={AlertTriangle} tone="red" titulo="Membros Expirados" subtitulo="Total de membros com assinatura expirada" valor={aSincronizar ? "…" : vencidos} />
         <CartaoDashboard icon={CheckCircle2} tone="amber" titulo="Check-ins Hoje" subtitulo="Total de check-ins registados hoje" valor={checkinsHoje.length} />
         {perfil === "administrador" && (
-          <CartaoDashboard icon={TrendingUp} tone={lucro >= 0 ? "emerald" : "red"} titulo="Lucro Líquido" subtitulo="Receitas menos custos registados" valor={kz(lucro)} />
+          <CartaoDashboard icon={TrendingUp} tone={lucro >= 0 ? "emerald" : "red"} titulo="Lucro Líquido" subtitulo={lucroDesde ? `Receitas menos custos desde ${lucroDesde.split("-").reverse().join("/")}` : "Receitas menos custos registados"} valor={kz(lucro)} />
         )}
       </div>
 
@@ -14386,8 +14390,10 @@ function Relatorios({ membros, planos, produtos, pagamentosFeitos, acessos, cont
   const saldoInicialTotal = [...movimentosCaixa, ...movimentosBancarios]
     .filter((m) => m.subtipo === "Saldo inicial")
     .reduce((s, m) => s + m.valor, 0);
-  const receitaTotal = pagamentosFeitos.reduce((s, p) => s + p.valor, 0) + saldoInicialTotal;
-  const custosTotal = custos.reduce((s, c) => s + c.valor, 0);
+  const lucroDesde = dadosGinasio?.lucroDesde || "";
+  const desdeLucro = (d) => !lucroDesde || String(d || "") >= lucroDesde;
+  const receitaTotal = pagamentosFeitos.filter((p) => desdeLucro(p.data)).reduce((s, p) => s + p.valor, 0) + (lucroDesde ? 0 : saldoInicialTotal);
+  const custosTotal = custos.filter((c) => desdeLucro(c.data)).reduce((s, c) => s + c.valor, 0);
   const lucro = receitaTotal - custosTotal;
   const [mesEscolhido, setMesEscolhido] = useState(mesLocalISO(new Date())); // "YYYY-MM"
   const [aVerRelatorioMensal, setAVerRelatorioMensal] = useState(false);
@@ -14667,7 +14673,9 @@ const exportarMembros = () => {
           <div>
             <p className="text-xs text-slate-400 dark:text-slate-500">Receita total</p>
             <p className="text-xl font-bold text-emerald-600 mt-1">+{kz(receitaTotal)}</p>
-            {saldoInicialTotal > 0 && (
+            {lucroDesde ? (
+              <p className="text-[10px] text-slate-400 dark:text-slate-500">A contar desde {lucroDesde.split("-").reverse().join("/")}</p>
+            ) : saldoInicialTotal > 0 && (
               <p className="text-[10px] text-slate-400 dark:text-slate-500">Inclui {kz(saldoInicialTotal)} de saldo inicial</p>
             )}
           </div>
