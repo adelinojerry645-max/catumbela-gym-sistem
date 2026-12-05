@@ -13615,7 +13615,7 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
             <li>Os dias contam pela <strong>entrada do atleta no ginásio</strong> (Controlo de Acessos).</li>
             <li>Quem tiver <strong>taxa por pagar não participa</strong> (não conta na classificação; volta ao desafio quando pagar).</li>
             <li>Pontos: <strong>50 por dia</strong> de treino + <strong>5 por hora</strong> (como no Melhor Atleta).</li>
-            <li>Homens e mulheres têm vencedores separados. Prémio: creatina + t-shirt + 1 semana grátis.</li>
+            <li>Homens e mulheres têm vencedores separados. Ganha <strong>o melhor da lista</strong> (mais dias, depois mais pontos), mesmo que ninguém chegue aos {DESAFIO_NATAL.meta} dias. Prémio: creatina + t-shirt + 1 semana grátis.</li>
           </ul>
         </div>
 
@@ -13656,6 +13656,19 @@ function DesafioNatal({ membros, acessos, faturas = [], dadosGinasio, onFechar, 
                     </span>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {classificados.length > 0 && (
+              <div className="bg-sky-50 ring-1 ring-sky-200 rounded-xl p-4 mb-4 flex items-start gap-3">
+                <Award size={30} className="text-sky-600 shrink-0" />
+                <div className="text-sm">
+                  <p className="text-xs font-bold text-sky-700 uppercase tracking-wide">{acabou ? "Vencedor" : "Na frente"} do desafio ({categoria === "F" ? "Mulheres" : categoria === "M" ? "Homens" : "Sem sexo definido"})</p>
+                  <p className="font-bold text-slate-900">{classificados[0].membro.nome} — {classificados[0].dias} dias · {classificados[0].pontos} pts</p>
+                  {classificados[1] && classificados[1].dias === classificados[0].dias && classificados[1].pontos === classificados[0].pontos && (
+                    <p className="text-xs text-slate-500 mt-1">Empate com {classificados[1].membro.nome}: decida o desempate.</p>
+                  )}
+                </div>
               </div>
             )}
 
