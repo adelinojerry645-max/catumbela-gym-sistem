@@ -1503,7 +1503,7 @@ const agendarWhatsAppRecibo = (documento, nomeGinasio) => {
       // saber se foi bloqueado. Abrimos sem isso e, se o navegador bloquear
       // (o recibo demorou e o clique já "expirou"), mostramos um botão grande.
       let janela = null;
-      try { janela = window.open(link, "_blank"); if (janela) janela.opener = null; } catch { janela = null; }
+      try { janela = window.open(link, link.startsWith("https://web.whatsapp.com") ? "whatsapp-web" : "_blank"); } catch { janela = null; }
       if (!janela || janela.closed) mostrarBotaoWhatsAppRecibo(link, m.nome);
     }, 700);
   } catch { /* nunca deixa isto estragar a geração do recibo */ }
@@ -3636,7 +3636,7 @@ function Pagamentos({ dadosGinasio, onRegistarAvulso, faturas = [] }) {
               {recibo.membro.telefone && (
                 <a
                   href={linkWhatsAppComprovativo(recibo.membro.telefone, mensagemComprovativo(recibo, dadosGinasio.nome))}
-                  target="_blank" rel="noreferrer"
+                  target="whatsapp-web" rel="noreferrer"
                   className="flex-1 bg-gradient-to-b from-tema-400 to-tema-600 hover:from-tema-450 hover:to-tema-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_6px_rgba(20,32,31,0.35)] active:shadow-[inset_0_1px_2px_rgba(20,32,31,0.35)] active:translate-y-px transition-all text-white rounded-lg py-2 text-sm font-semibold text-center"
                 >
                   Enviar por WhatsApp
@@ -3963,7 +3963,7 @@ function VendasPOS({ produtos, membros, dadosGinasio, onFinalizar }) {
               {concluida.membro?.telefone && (
                 <a
                   href={linkWhatsAppComprovativo(concluida.membro.telefone, mensagemComprovativo(concluida, dadosGinasio.nome))}
-                  target="_blank" rel="noreferrer"
+                  target="whatsapp-web" rel="noreferrer"
                   className="flex-1 bg-gradient-to-b from-tema-400 to-tema-600 hover:from-tema-450 hover:to-tema-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_6px_rgba(20,32,31,0.35)] active:shadow-[inset_0_1px_2px_rgba(20,32,31,0.35)] active:translate-y-px transition-all text-white rounded-lg py-2 text-sm font-semibold text-center"
                 >
                   Enviar
@@ -8343,7 +8343,7 @@ function Subscricoes({ acessos = [], membros, planos, onAtualizarSubscricao, onC
                 ultimoRecibo.membro.telefone,
                 mensagemComprovativo(ultimoRecibo, dadosGinasio?.nome)
               )}
-              target="_blank" rel="noreferrer"
+              target="whatsapp-web" rel="noreferrer"
               className="mt-3 flex items-center justify-center gap-1.5 bg-gradient-to-b from-tema-400 to-tema-600 hover:from-tema-450 hover:to-tema-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_6px_rgba(20,32,31,0.35)] active:shadow-[inset_0_1px_2px_rgba(20,32,31,0.35)] active:translate-y-px transition-all text-white text-sm font-semibold py-2 rounded-lg"
             >
               <MessageSquare size={15} /> Enviar recibo por WhatsApp
@@ -8455,7 +8455,7 @@ function HistoricoFaturas({ faturas, onVer, onEliminar, perfil, nomeAtual, dados
                             f.membro.telefone,
                             mensagemComprovativo(f, dadosGinasio?.nome)
                           )}
-                          target="_blank" rel="noreferrer"
+                          target="whatsapp-web" rel="noreferrer"
                           title="Enviar por WhatsApp"
                           className="text-emerald-600 hover:text-emerald-700"
                         >
@@ -9031,7 +9031,7 @@ function Faturacao({ membros, planos, produtos, dadosGinasio, faturas, onGerarFa
                   gerada.membro?.telefone || "",
                   mensagemComprovativo(gerada, dadosGinasio.nome)
                 )}
-                target="_blank" rel="noreferrer"
+                target="whatsapp-web" rel="noreferrer"
                 className="flex-1 bg-gradient-to-b from-tema-400 to-tema-600 hover:from-tema-450 hover:to-tema-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_6px_rgba(20,32,31,0.35)] active:shadow-[inset_0_1px_2px_rgba(20,32,31,0.35)] active:translate-y-px transition-all text-white rounded-lg py-2 text-sm font-semibold text-center"
               >
                 Enviar por WhatsApp
