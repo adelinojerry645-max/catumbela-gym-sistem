@@ -1410,6 +1410,14 @@ const imprimirElemento = (titulo, elemento) => {
 const numeroInternacional = (telefone) => "244" + (telefone || "").replace(/\D/g, "");
 const linkWhatsApp = (telefone, mensagem) =>
   `https://wa.me/${numeroInternacional(telefone)}?text=${encodeURIComponent(mensagem)}`;
+// Comprovativos: no computador abre direto no WhatsApp Web (sem perguntar "app ou web");
+// no telemóvel mantém o wa.me, que abre a app.
+const linkWhatsAppComprovativo = (telefone, mensagem) => {
+  const movel = typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent || "");
+  return movel
+    ? linkWhatsApp(telefone, mensagem)
+    : `https://web.whatsapp.com/send?phone=${numeroInternacional(telefone)}&text=${encodeURIComponent(mensagem)}`;
+};
 const linkSMS = (telefone, mensagem) =>
   `sms:${(telefone || "").replace(/\D/g, "")}?body=${encodeURIComponent(mensagem)}`;
 
@@ -1490,7 +1498,7 @@ const agendarWhatsAppRecibo = (documento, nomeGinasio) => {
       filaWhatsAppRecibos.docs = []; filaWhatsAppRecibos.timer = null;
       if (!docs.length) return;
       const mensagem = mensagemComprovativo(docs, nomeGinasio, m.nome);
-      const link = linkWhatsApp(tel, mensagem);
+      const link = linkWhatsAppComprovativo(tel, mensagem);
       // Com "noopener" o window.open devolve sempre null, por isso não dá para
       // saber se foi bloqueado. Abrimos sem isso e, se o navegador bloquear
       // (o recibo demorou e o clique já "expirou"), mostramos um botão grande.
@@ -3627,7 +3635,7 @@ function Pagamentos({ dadosGinasio, onRegistarAvulso, faturas = [] }) {
               </button>
               {recibo.membro.telefone && (
                 <a
-                  href={linkWhatsApp(recibo.membro.telefone, mensagemComprovativo(recibo, dadosGinasio.nome))}
+                  href={linkWhatsAppComprovativo(recibo.membro.telefone, mensagemComprovativo(recibo, dadosGinasio.nome))}
                   target="_blank" rel="noreferrer"
                   className="flex-1 bg-gradient-to-b from-tema-400 to-tema-600 hover:from-tema-450 hover:to-tema-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_6px_rgba(20,32,31,0.35)] active:shadow-[inset_0_1px_2px_rgba(20,32,31,0.35)] active:translate-y-px transition-all text-white rounded-lg py-2 text-sm font-semibold text-center"
                 >
@@ -3954,7 +3962,7 @@ function VendasPOS({ produtos, membros, dadosGinasio, onFinalizar }) {
               </button>
               {concluida.membro?.telefone && (
                 <a
-                  href={linkWhatsApp(concluida.membro.telefone, mensagemComprovativo(concluida, dadosGinasio.nome))}
+                  href={linkWhatsAppComprovativo(concluida.membro.telefone, mensagemComprovativo(concluida, dadosGinasio.nome))}
                   target="_blank" rel="noreferrer"
                   className="flex-1 bg-gradient-to-b from-tema-400 to-tema-600 hover:from-tema-450 hover:to-tema-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_2px_6px_rgba(20,32,31,0.35)] active:shadow-[inset_0_1px_2px_rgba(20,32,31,0.35)] active:translate-y-px transition-all text-white rounded-lg py-2 text-sm font-semibold text-center"
                 >
@@ -8331,7 +8339,7 @@ function Subscricoes({ acessos = [], membros, planos, onAtualizarSubscricao, onC
           </div>
           {ultimoRecibo.membro?.telefone && (
             <a
-              href={linkWhatsApp(
+              href={linkWhatsAppComprovativo(
                 ultimoRecibo.membro.telefone,
                 mensagemComprovativo(ultimoRecibo, dadosGinasio?.nome)
               )}
@@ -8443,7 +8451,7 @@ function HistoricoFaturas({ faturas, onVer, onEliminar, perfil, nomeAtual, dados
                     <div className="flex items-center justify-end gap-3">
                       {f.membro.telefone && f.membro.numero !== "AVULSO" && (
                         <a
-                          href={linkWhatsApp(
+                          href={linkWhatsAppComprovativo(
                             f.membro.telefone,
                             mensagemComprovativo(f, dadosGinasio?.nome)
                           )}
@@ -9019,7 +9027,7 @@ function Faturacao({ membros, planos, produtos, dadosGinasio, faturas, onGerarFa
                 PDF / Imprimir
               </button>
               <a
-                href={linkWhatsApp(
+                href={linkWhatsAppComprovativo(
                   gerada.membro?.telefone || "",
                   mensagemComprovativo(gerada, dadosGinasio.nome)
                 )}
