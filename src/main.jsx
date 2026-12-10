@@ -1,6 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import App from "./App.jsx";
+import App, { prepararArmazenamento } from "./App.jsx";
 import { PaginaPublicaOpiniao, PaginaPublicaGinasio } from "./extras.jsx";
 import PaginaTreino from "./PaginaTreino.jsx";
 import "./index.css";
@@ -37,7 +37,17 @@ try {
   }
 } catch (e) { /* contar visitas nunca pode estragar a página */ }
 
-ReactDOM.createRoot(document.getElementById("root")).render(
+const ePaginaPublica = (() => {
+  const q = new URLSearchParams(window.location.search);
+  return q.get("opiniao") === "1" || q.get("ginasio") === "1" || q.get("treino") === "1";
+})();
+
+async function arrancar() {
+  // Só a app de gestão usa a cópia local grande; as páginas públicas arrancam já.
+  if (!ePaginaPublica) {
+    try { await prepararArmazenamento(); } catch (e) { console.warn("Armazenamento local:", e); }
+  }
+  ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <CapturaErros>
       {(() => {
@@ -49,7 +59,9 @@ ReactDOM.createRoot(document.getElementById("root")).render(
       })()}
     </CapturaErros>
   </React.StrictMode>
-);
+  );
+}
+arrancar();
 
 // Regista o service worker — sem isto o site não pode ser "instalado" como
 // app no telemóvel/computador. Falha em silêncio se o navegador não suportar.
