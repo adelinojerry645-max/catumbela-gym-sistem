@@ -37,6 +37,23 @@ export async function lerColecaoComData(chave) {
   return data ? { valor: data.valor, atualizado_em: dataUTC(data.atualizado_em) } : null;
 }
 
+// Uma única pergunta minúscula (só nome + data de cada coleção) que serve
+// para saber, ao abrir o sistema, quais coleções mudaram no servidor. As que
+// não mudaram não são descarregadas outra vez (poupa o tráfego do Supabase).
+let _promessaDatas = null;
+export function lerDatasColecoes() {
+  if (!_promessaDatas) {
+    _promessaDatas = (async () => {
+      const { data, error } = await supabase.from("estado_app").select("chave, atualizado_em");
+      if (error) throw error;
+      const mapa = {};
+      (data || []).forEach((r) => { mapa[r.chave] = Date.parse(dataUTC(r.atualizado_em)); });
+      return mapa;
+    })().catch((e) => { _promessaDatas = null; throw e; });
+  }
+  return _promessaDatas;
+}
+
 export async function lerDataColecao(chave) {
   const { data, error } = await supabase
     .from("estado_app")

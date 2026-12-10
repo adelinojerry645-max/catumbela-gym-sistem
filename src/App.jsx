@@ -9,7 +9,7 @@ import {
   Building2, Landmark, Smartphone, ImagePlus, RefreshCw, ToggleLeft, ToggleRight, RotateCcw,
   PlayCircle, PauseCircle, MessageSquare, Send, ChevronRight, ScanLine, Clock, Printer, Calendar, Megaphone, Award, Wrench, Cake, Star, Target, Download, Palette,
 } from "lucide-react";
-import { lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico, lerRecuperaveisDasCopias, esperaPorTravao, horarioFechado, repouso, FECHA_AS, ABRE_AS } from "./lib/estadoApp";
+import { lerDatasColecoes, lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico, lerRecuperaveisDasCopias, esperaPorTravao, horarioFechado, repouso, FECHA_AS, ABRE_AS } from "./lib/estadoApp";
 import { QRCodeSVG } from "./lib/QRCodeSVG.jsx";
 import { prepararCorrida, gerarVideo, gerarCartaz, gerarCartazDesafio, entregarFicheiro, videoSuportado } from "./videoAtleta.js";
 import { FOTOS_PLANOS, fotoDoPlano, PainelDono, ContasAPagar, ConfigPaginaPublica, EnviarPaginaPublica, contasUrgentes, maisUmMes, OpinioesAdmin, AlertasEstranhos, PontoEquilibrio, ComissoesPersonal, DesafiosMes } from "./extras.jsx";
@@ -540,6 +540,34 @@ function marcarColecaoCarregada(chave) {
 const ELIMINACOES_INTENCIONAIS = new Set();
 function marcarEliminacaoIntencional(id) { ELIMINACOES_INTENCIONAIS.add(String(id)); }
 
+// Impressão digital (hash) de um texto — serve só para comparar.
+function hashTexto(t) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36) + ":" + t.length;
+}
+// Última versão do servidor que este aparelho já tem completa: data + hash.
+// Ao abrir, se a data no servidor for a mesma e o valor local for igual,
+// não é preciso descarregar a coleção outra vez.
+const CHAVE_SYNC_DATAS = "catumbela-gym:v1:sync-datas";
+function lerSyncDatas() {
+  try { return JSON.parse(window.localStorage.getItem(CHAVE_SYNC_DATAS) || "{}") || {}; } catch { return {}; }
+}
+function guardarSyncData(chave, dataMs, textoCanonico) {
+  try {
+    const atual = lerSyncDatas();
+    if (dataMs && textoCanonico !== null) atual[chave] = { d: dataMs, h: hashTexto(textoCanonico) };
+    else delete atual[chave];
+    window.localStorage.setItem(CHAVE_SYNC_DATAS, JSON.stringify(atual));
+  } catch { /* não é crítico */ }
+}
+
 function guardarBaseSincronizada(chave, valor) {
   try {
     const atual = carregarBaseSincronizada();
@@ -869,8 +897,35 @@ function usePersistente(chave, valorInicial, setStatusSync) {
         marcarColecaoCarregada(chave);
         return;
       }
-      lerColecaoComData(PREFIXO_COLECAO_TESTE + chave)
-        .then((res) => {
+      // Só descarrega a coleção inteira se ela mudou no servidor desde a última
+      // vez que este aparelho a tinha completa, ou se há alterações locais por
+      // enviar. Antes, cada abertura descarregava as 51 coleções (vários MB).
+      const guardadoSync = lerSyncDatas()[chave];
+      const precisaDescarregar = () => {
+        if (!guardadoSync || mudouLocalmente.current) return Promise.resolve(true);
+        return lerDatasColecoes().then((mapa) => {
+          const dataServidor = mapa[PREFIXO_COLECAO_TESTE + chave];
+          if (!dataServidor || dataServidor !== guardadoSync.d) return true;
+          const textoLocal = canonico(valorRef.current);
+          return hashTexto(textoLocal) !== guardadoSync.h;
+        }).catch(() => true);
+      };
+      precisaDescarregar().then((descarregar) => {
+        if (cancelado) return null;
+        if (!descarregar) {
+          // Igual ao servidor: usa o que já temos aqui.
+          ultimaDataRemota.current = guardadoSync.d;
+          ultimoRemotoConhecido.current = canonico(valorRef.current);
+          baseParaFusao.current = valorRef.current;
+          setStatusSync?.("ligado");
+          marcarColecaoCarregada(chave);
+          return null;
+        }
+        return lerColecaoComData(PREFIXO_COLECAO_TESTE + chave).then((res) => ({ res }));
+      })
+        .then((r) => {
+          if (r === null || r === undefined) return;
+          const res = r.res;
           const dados = res ? res.valor : null;
           if (res && res.atualizado_em) ultimaDataRemota.current = Date.parse(res.atualizado_em);
           if (!cancelado && dados !== null) {
@@ -887,6 +942,7 @@ function usePersistente(chave, valorInicial, setStatusSync) {
             ultimoRemotoConhecido.current = canonico(dados);
             baseParaFusao.current = dados;
             guardarBaseSincronizada(chave, dados);
+            guardarSyncData(chave, res && res.atualizado_em ? Date.parse(res.atualizado_em) : null, ultimoRemotoConhecido.current);
             if (mudouLocalmente.current) {
               // A pessoa (ou um arranque automático, como a recuperação de
               // subscrições) já mudou a lista ANTES desta leitura chegar. Antes,
@@ -1178,6 +1234,7 @@ function usePersistente(chave, valorInicial, setStatusSync) {
               ultimoRemotoConhecido.current = textoParaGravar;
               baseParaFusao.current = paraGravar;
               guardarBaseSincronizada(chave, paraGravar);
+              guardarSyncData(chave, dataGravada ? Date.parse(dataGravada) : null, textoParaGravar);
               if (houveConflito) {
                 // A fusão pode ter trazido de volta algo que só existia
                 // neste dispositivo, ou combinado com o que veio do outro —
