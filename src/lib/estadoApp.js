@@ -272,6 +272,18 @@ export async function atualizarItemAtomico(chave, id, patch) {
   if (error) throw error;
 }
 
+// Substitui UM item inteiro (por id) — usado para alterar registos que já
+// estão no arquivo (ver useComArquivo em App.jsx). Se a função ainda não
+// existir no Supabase, usa a alteração normal por cima do item.
+export async function substituirItemAtomico(chave, id, item) {
+  const { error } = await supabase.rpc("substituir_item_colecao", { p_chave: chave, p_id: String(id), p_item: item });
+  if (error) {
+    const texto = `${error.code || ""} ${error.message || ""}`;
+    if (/PGRST202|42883|does not exist|Could not find/i.test(texto)) return atualizarItemAtomico(chave, id, item);
+    throw error;
+  }
+}
+
 export async function removerItemAtomico(chave, id) {
   const { error } = await supabase.rpc("remover_item_colecao", { p_chave: chave, p_id: String(id) });
   if (error) throw error;

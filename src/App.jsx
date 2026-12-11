@@ -9,7 +9,7 @@ import {
   Building2, Landmark, Smartphone, ImagePlus, RefreshCw, ToggleLeft, ToggleRight, RotateCcw,
   PlayCircle, PauseCircle, MessageSquare, Send, ChevronRight, ScanLine, Clock, Printer, Calendar, Megaphone, Award, Wrench, Cake, Star, Target, Download, Palette,
 } from "lucide-react";
-import { lerDatasColecoes, lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico, lerRecuperaveisDasCopias, esperaPorTravao, horarioFechado, repouso, FECHA_AS, ABRE_AS } from "./lib/estadoApp";
+import { lerDatasColecoes, lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, substituirItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico, lerRecuperaveisDasCopias, esperaPorTravao, horarioFechado, repouso, FECHA_AS, ABRE_AS } from "./lib/estadoApp";
 import { QRCodeSVG } from "./lib/QRCodeSVG.jsx";
 import { prepararCorrida, gerarVideo, gerarCartaz, gerarCartazDesafio, entregarFicheiro, videoSuportado } from "./videoAtleta.js";
 import { FOTOS_PLANOS, fotoDoPlano, PainelDono, ContasAPagar, ConfigPaginaPublica, EnviarPaginaPublica, contasUrgentes, maisUmMes, OpinioesAdmin, AlertasEstranhos, PontoEquilibrio, ComissoesPersonal, DesafiosMes } from "./extras.jsx";
@@ -1339,6 +1339,204 @@ function usePersistente(chave, valorInicial, setStatusSync) {
 
   const valorOrdenado = useMemo(() => ordenarPorData(chave, valor), [chave, valor]);
   return [valorOrdenado, setValor, adicionarItemSeguro, definirSemGravar, atualizarItemSeguro, removerItemSeguro];
+}
+
+// ---------------------------------------------------------------------
+// ARQUIVO DOS REGISTOS ANTIGOS (mudança 2 de poupança de tráfego)
+// ---------------------------------------------------------------------
+// Os registos com mais de 60 dias destas coleções passam, uma vez por
+// semana, para uma gaveta à parte no Supabase ("arquivo_<coleção>", ver
+// supabase/mudanca-2-arquivo.sql). A lista do dia a dia fica mais pequena,
+// e é ela que os aparelhos descarregam a toda a hora. A gaveta só se
+// descarrega quando muda.
+//
+// Para o resto do sistema nada muda: "useComArquivo" devolve o mesmo que
+// "usePersistente", mas com a lista do dia a dia e o arquivo juntos. Se um
+// ecrã alterar ou apagar um registo arquivado (ex.: pagar parte de uma
+// fatura antiga), essa alteração vai direta para o arquivo, registo a
+// registo, sem reenviar listas inteiras.
+const COLECOES_COM_ARQUIVO = new Set([
+  "faturas", "acessos", "pagamentosFeitos", "movimentosCaixa",
+  "comprasMembros", "vendasProdutos", "historicoSubscricoes",
+]);
+const chaveLocalArquivo = (chave) => "__arquivo_" + chave;
+const ARQUIVO_VAZIO = { valor: [], data: null };
+const idDe = (i) => (i && i.id !== null && i.id !== undefined ? String(i.id) : null);
+
+function useComArquivo(chave, valorInicial, setStatusSync) {
+  const [vivo, setVivo, adicionarItemSeguro, definirSemGravar, atualizarVivo, removerVivo] =
+    usePersistente(chave, valorInicial, setStatusSync);
+  const nomeArquivo = PREFIXO_COLECAO_TESTE + "arquivo_" + chave;
+
+  // { valor: [...], data: "data do arquivo no servidor" } — guardado também
+  // localmente, para não o descarregar outra vez a cada abertura.
+  const [arquivo, setArquivo] = useState(() => {
+    const g = carregarEstadoGuardado()[chaveLocalArquivo(chave)];
+    return g && Array.isArray(g.valor) ? g : ARQUIVO_VAZIO;
+  });
+  const arquivoRef = useRef(arquivo);
+  arquivoRef.current = arquivo;
+  const guardarArquivo = (novo) => {
+    arquivoRef.current = novo;
+    setArquivo(novo);
+    try { definirChave(chaveLocalArquivo(chave), novo); } catch { /* sem espaço: fica só em memória */ }
+  };
+
+  // Alterações a registos arquivados ainda por enviar: id -> { item } ou { remover: true }.
+  const pendentes = useRef(new Map());
+  const [versaoPendentes, setVersaoPendentes] = useState(0);
+  const aEnviar = useRef(false);
+  const comPendentes = (lista) => {
+    if (!pendentes.current.size) return lista;
+    const out = [];
+    for (const i of lista) {
+      const p = pendentes.current.get(idDe(i));
+      if (!p) out.push(i);
+      else if (!p.remover) out.push(p.item);
+    }
+    return out;
+  };
+
+  // Descarrega o arquivo só se mudou no servidor (pergunta primeiro só a data).
+  const aVerificar = useRef(false);
+  const verificarArquivo = async () => {
+    if (aVerificar.current) return;
+    aVerificar.current = true;
+    try {
+      const d = await lerDataColecao(nomeArquivo);
+      if (!d) {
+        if (arquivoRef.current.valor.length || arquivoRef.current.data) guardarArquivo(ARQUIVO_VAZIO);
+        return;
+      }
+      if (d === arquivoRef.current.data) return;
+      const res = await lerColecaoComData(nomeArquivo);
+      guardarArquivo({ valor: res && Array.isArray(res.valor) ? res.valor : [], data: res ? res.atualizado_em : d });
+    } catch {
+      // sem rede: fica com o arquivo que já tinha; tenta outra vez mais tarde
+    } finally {
+      aVerificar.current = false;
+    }
+  };
+  const verificarArquivoRef = useRef(verificarArquivo);
+  verificarArquivoRef.current = verificarArquivo;
+
+  // Ao abrir, e depois de meia em meia hora (só com a página à vista).
+  useEffect(() => {
+    const t0 = setTimeout(() => verificarArquivoRef.current(), 4000);
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (repouso.ativo) return;
+      verificarArquivoRef.current();
+    }, 30 * 60 * 1000);
+    return () => { clearTimeout(t0); clearInterval(t); };
+  }, []);
+
+  // Se registos desaparecem da lista do dia a dia sem terem sido apagados
+  // aqui, é quase sempre porque acabaram de ser arquivados: vai buscar o
+  // arquivo logo, para não ficarem uns minutos a faltar no ecrã.
+  const idsVivoAntes = useRef(null);
+  useEffect(() => {
+    if (!Array.isArray(vivo)) return;
+    const atuais = new Set();
+    for (const i of vivo) { const id = idDe(i); if (id) atuais.add(id); }
+    const antes = idsVivoAntes.current;
+    idsVivoAntes.current = atuais;
+    if (!antes) return;
+    let sumiram = 0;
+    for (const id of antes) if (!atuais.has(id)) { sumiram++; if (sumiram >= 5) break; }
+    if (sumiram >= 5) verificarArquivoRef.current();
+  }, [vivo]);
+
+  // Envia para o arquivo as alterações a registos arquivados, uma a uma.
+  useEffect(() => {
+    if (!pendentes.current.size || aEnviar.current) return;
+    aEnviar.current = true;
+    (async () => {
+      let falhou = false;
+      for (const [id, p] of [...pendentes.current]) {
+        try {
+          if (p.remover) await removerItemAtomico(nomeArquivo, id);
+          else await substituirItemAtomico(nomeArquivo, id, p.item);
+          const atual = arquivoRef.current;
+          const valor = p.remover
+            ? atual.valor.filter((i) => idDe(i) !== id)
+            : atual.valor.map((i) => (idDe(i) === id ? p.item : i));
+          if (pendentes.current.get(id) === p) pendentes.current.delete(id);
+          // data desconhecida: na próxima verificação descarrega o arquivo
+          // outra vez, para apanhar também o que outro aparelho tenha mudado.
+          guardarArquivo({ valor, data: null });
+        } catch (e) {
+          console.warn(`Não foi possível gravar no arquivo de "${chave}":`, e);
+          setStatusSync?.("offline");
+          falhou = true;
+          break;
+        }
+      }
+      aEnviar.current = false;
+      if (pendentes.current.size) setTimeout(() => setVersaoPendentes((v) => v + 1), falhou ? 15000 : 0);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [versaoPendentes]);
+
+  const arquivoEfetivo = useMemo(() => comPendentes(arquivo.valor), [arquivo, versaoPendentes]); // eslint-disable-line react-hooks/exhaustive-deps
+  const idsArquivo = useMemo(() => {
+    const s = new Set();
+    for (const i of arquivo.valor) { const id = idDe(i); if (id) s.add(id); }
+    return s;
+  }, [arquivo]);
+
+  // O que os ecrãs veem: a lista do dia a dia mais o arquivo, por data.
+  const juntar = (listaViva, arqBruto, arqEfetivo) => {
+    if (!arqBruto.length || !Array.isArray(listaViva)) return listaViva;
+    const ids = new Set();
+    for (const i of arqBruto) { const id = idDe(i); if (id) ids.add(id); }
+    const semRepetidos = listaViva.filter((i) => { const id = idDe(i); return !(id && ids.has(id)); });
+    return ordenarPorData(chave, [...semRepetidos, ...arqEfetivo]);
+  };
+  const juntos = useMemo(() => juntar(vivo, arquivo.valor, arquivoEfetivo), [vivo, arquivo, arquivoEfetivo]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Igual ao "setX" de sempre, mas recebe/devolve a lista completa (com o
+  // arquivo). Separa depois: registos arquivados que mudaram vão para o
+  // arquivo; o resto fica na lista do dia a dia.
+  const definir = (atualizador) => {
+    setVivo((vivoAtual) => {
+      const arqBruto = arquivoRef.current.valor;
+      if (!arqBruto.length) return typeof atualizador === "function" ? atualizador(vivoAtual) : atualizador;
+      const arqAtual = comPendentes(arqBruto);
+      const antes = juntar(vivoAtual, arqBruto, arqAtual);
+      const depois = typeof atualizador === "function" ? atualizador(antes) : atualizador;
+      if (!Array.isArray(depois)) return depois;
+      const mapaArq = new Map();
+      for (const i of arqAtual) { const id = idDe(i); if (id) mapaArq.set(id, i); }
+      const novoVivo = [];
+      const vistos = new Set();
+      for (const i of depois) {
+        const id = idDe(i);
+        if (id && mapaArq.has(id)) {
+          vistos.add(id);
+          const anterior = mapaArq.get(id);
+          if (i !== anterior && canonico(i) !== canonico(anterior)) pendentes.current.set(id, { item: i });
+        } else {
+          novoVivo.push(i);
+        }
+      }
+      for (const id of mapaArq.keys()) if (!vistos.has(id)) pendentes.current.set(id, { remover: true });
+      return novoVivo;
+    });
+    setVersaoPendentes((v) => v + 1);
+  };
+
+  const ehArquivado = (id) => comPendentes(arquivoRef.current.valor).some((i) => idDe(i) === String(id));
+  const atualizarItemSeguro = async (id, patch) => {
+    if (!ehArquivado(id)) return atualizarVivo(id, patch);
+    definir((lista) => lista.map((i) => (idDe(i) === String(id) ? { ...i, ...patch } : i)));
+  };
+  const removerItemSeguro = async (id) => {
+    if (!ehArquivado(id)) return removerVivo(id);
+    definir((lista) => lista.filter((i) => idDe(i) !== String(id)));
+  };
+
+  return [juntos, definir, adicionarItemSeguro, definirSemGravar, atualizarItemSeguro, removerItemSeguro];
 }
 
 // Gera um identificador único para esta sessão/dispositivo — usado para
@@ -12767,7 +12965,10 @@ function ReiniciarSite({ contaAtual }) {
       CHAVES_TODAS_COLECOES.map((chave) => {
         if (chave === "contas") return gravarColecao(PREFIXO_COLECAO_TESTE + "contas", contasFinal).catch(() => {});
         return gravarColecao(PREFIXO_COLECAO_TESTE + chave, chave === "dadosGinasio" ? {} : []).catch(() => {});
-      })
+      }).concat(
+        // e as gavetas de arquivo dos registos antigos (ver useComArquivo)
+        [...COLECOES_COM_ARQUIVO].map((chave) => gravarColecao(PREFIXO_COLECAO_TESTE + "arquivo_" + chave, []).catch(() => {}))
+      )
     );
     window.location.reload();
   };
@@ -17556,10 +17757,10 @@ export default function CatumbelaGymApp() {
   }, [dadosGinasio.frequenciaBackup, perfil]);
 
   const [contas, setContas] = usePersistente("contas", CONTAS_INICIAIS, setStatusSync);
-  const [acessos, setAcessos, adicionarAcessoSeguro, , atualizarAcessoSeguro, removerAcessoSeguro] = usePersistente("acessos", ACESSOS_INICIAIS, setStatusSync);
-  const [pagamentosFeitos, setPagamentosFeitos] = usePersistente("pagamentosFeitos", [], setStatusSync);
+  const [acessos, setAcessos, adicionarAcessoSeguro, , atualizarAcessoSeguro, removerAcessoSeguro] = useComArquivo("acessos", ACESSOS_INICIAIS, setStatusSync);
+  const [pagamentosFeitos, setPagamentosFeitos] = useComArquivo("pagamentosFeitos", [], setStatusSync);
   const [movimentosBancarios, setMovimentosBancarios] = usePersistente("movimentosBancarios", [], setStatusSync);
-  const [movimentosCaixa, setMovimentosCaixa] = usePersistente("movimentosCaixa", [], setStatusSync);
+  const [movimentosCaixa, setMovimentosCaixa] = useComArquivo("movimentosCaixa", [], setStatusSync);
   // REGRAS DE DINHEIRO: (1) o Caixa nunca pode ficar negativo; (2) todo o
   // movimento do banco tem de ter uma conta bancária escolhida.
   const saldoCaixaAtual = movimentosCaixa.reduce((t, m) => t + (m.direcao === "saida" ? -1 : 1) * (Number(m.valor) || 0), 0);
@@ -17577,8 +17778,8 @@ export default function CatumbelaGymApp() {
     return true;
   };
 
-  const [comprasMembros, setComprasMembros] = usePersistente("comprasMembros", [], setStatusSync); // histórico de compras por membro (POS)
-  const [vendasProdutos, setVendasProdutos] = usePersistente("vendasProdutos", [], setStatusSync); // histórico de vendas por produto (todas as vendas POS)
+  const [comprasMembros, setComprasMembros] = useComArquivo("comprasMembros", [], setStatusSync); // histórico de compras por membro (POS)
+  const [vendasProdutos, setVendasProdutos] = useComArquivo("vendasProdutos", [], setStatusSync); // histórico de vendas por produto (todas as vendas POS)
   const [auditLog, setAuditLog, adicionarAuditoriaBruta, definirAuditoriaSemGravar] = usePersistente("auditLog", [], setStatusSync);
   // A auditoria só guarda o que importa ao chefe (eliminações, anulações, ajustes).
   // Tudo o resto (entradas/saídas, "entrou no sistema", etc.) já não é guardado:
@@ -17588,7 +17789,7 @@ export default function CatumbelaGymApp() {
   };
   const [pagamentosPendentes, setPagamentosPendentes, adicionarPagamentoPendenteSeguro] = usePersistente("pagamentosPendentes", [], setStatusSync);
   const [custos, setCustos] = usePersistente("custos", [], setStatusSync);
-  const [faturas, setFaturas] = usePersistente("faturas", [], setStatusSync);
+  const [faturas, setFaturas] = useComArquivo("faturas", [], setStatusSync);
   // Documentos gerados nesta sessão, incluindo os que ainda não voltaram
   // por sincronização — usado só pelo cálculo LOCAL de recurso da
   // numeração (quando a numeração atómica no Postgres falha), para não
@@ -17755,7 +17956,7 @@ export default function CatumbelaGymApp() {
   // inteiro), isto é focado só nas subscrições, e serve tanto para veres
   // o histórico de UM atleta específico, como para encontrar rapidamente
   // quem tem alterações sem nenhum recibo a apoiá-las.
-  const [historicoSubscricoes, setHistoricoSubscricoes] = usePersistente("historicoSubscricoes", [], setStatusSync);
+  const [historicoSubscricoes, setHistoricoSubscricoes] = useComArquivo("historicoSubscricoes", [], setStatusSync);
 
   // Auto-correção de subscrições "sem recibo" que caíram — a reconciliação
   // acima (que usa os recibos como fonte da verdade) só cobre quem tem
