@@ -8101,12 +8101,18 @@ function AvisarAVencer({ membros, dadosGinasio, avisosEnviados, onMarcarEnviado 
   const [emMassa, setEmMassa] = useState(false);
   if (!onMarcarEnviado) return null;
   const chave = (m) => `${m.id}-avencer-${m.vencimento}`;
-  const mensagem = (m) =>
-    `Olá ${m.nome.split(" ")[0]}! A sua mensalidade da ${dadosGinasio?.nome || "Catumbela Gym"} está a terminar. O último dia de treino é ${ultimoDiaDeTreino(m.vencimento)}. Passe por cá para renovar sem interromper o seu treino 💪`;
   const hoje = dataLocalISO(new Date());
   const em2Dias = dataLocalISO(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000));
+  const ha3Dias = dataLocalISO(new Date(Date.now() - 3 * 24 * 60 * 60 * 1000));
+  // Já terminou? (último dia de treino anterior a hoje)
+  const jaAcabou = (m) => ultimoDiaDeTreino(m.vencimento) < hoje;
+  const mensagem = (m) =>
+    jaAcabou(m)
+      ? `Olá ${m.nome.split(" ")[0]}! A sua mensalidade da ${dadosGinasio?.nome || "Catumbela Gym"} terminou. O último dia de treino foi ${ultimoDiaDeTreino(m.vencimento)}. Passe por cá para renovar e continuar o seu treino 💪`
+      : `Olá ${m.nome.split(" ")[0]}! A sua mensalidade da ${dadosGinasio?.nome || "Catumbela Gym"} está a terminar. O último dia de treino é ${ultimoDiaDeTreino(m.vencimento)}. Passe por cá para renovar sem interromper o seu treino 💪`;
+  // Inclui quem acabou nos últimos 3 dias e ainda não foi avisado.
   const lista = membros
-    .filter((m) => m.estado === "ativo" && m.vencimento && m.vencimento >= hoje && m.vencimento <= em2Dias)
+    .filter((m) => (m.estado === "ativo" || m.estado === "vencido") && m.vencimento && m.vencimento >= ha3Dias && m.vencimento <= em2Dias)
     .sort((a, b) => String(a.vencimento).localeCompare(String(b.vencimento)));
   const porAvisar = lista.filter((m) => !(avisosEnviados || []).some((a) => a.chave === chave(m))).map((m) => ({ membro: m }));
   // Enviar a TODOS de uma vez: lista de difusão do WhatsApp Business. O WhatsApp
@@ -8135,10 +8141,10 @@ function AvisarAVencer({ membros, dadosGinasio, avisosEnviados, onMarcarEnviado 
           <p className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <AlertTriangle size={18} className={porAvisar.length > 0 ? "text-amber-600" : "text-slate-400"} />
             {lista.length === 0
-              ? "Ninguém a vencer nos próximos 2 dias"
+              ? "Ninguém a vencer (últimos 3 dias e próximos 2)"
               : porAvisar.length > 0
-                ? `Avisar ${porAvisar.length} ${porAvisar.length === 1 ? "atleta" : "atletas"} — a mensalidade acaba nos próximos 2 dias`
-                : "Todos os que vencem nos próximos 2 dias já foram avisados ✓"}
+                ? `Avisar ${porAvisar.length} ${porAvisar.length === 1 ? "atleta" : "atletas"} — mensalidade a acabar ou já acabada há poucos dias`
+                : "Todos já foram avisados ✓"}
           </p>
           {porAvisar.length > 0 && (
             <button onClick={() => setEmMassa(true)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-2.5 shrink-0">
@@ -8169,12 +8175,16 @@ function AvisarAVencer({ membros, dadosGinasio, avisosEnviados, onMarcarEnviado 
                   {envio ? (
                     <span className="text-emerald-600 flex items-center gap-1 text-xs font-semibold"><CheckCircle2 size={14} /> Avisado {envio.data}</span>
                   ) : (
-                    <div className="flex items-center gap-3">
+                    String(m.telefone || "").replace(/\D/g, "").length === 9 ? (
+                    <div className="flex items-center gap-2">
                       <a href={linkWhatsApp(m.telefone, mensagem(m))} target="_blank" rel="noreferrer" title="Avisar por WhatsApp"
-                        onClick={() => onMarcarEnviado(chave(m), m.id, "avencer", "WhatsApp")} className="text-emerald-600 hover:text-emerald-700"><MessageCircle size={18} /></a>
+                        onClick={() => onMarcarEnviado(chave(m), m.id, "avencer", "WhatsApp")} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2"><MessageCircle size={14} /> WhatsApp</a>
                       <a href={linkSMS(m.telefone, mensagem(m))} title="Avisar por SMS"
-                        onClick={() => onMarcarEnviado(chave(m), m.id, "avencer", "SMS")} className="text-slate-500 dark:text-slate-400 hover:text-slate-700"><Phone size={18} /></a>
+                        onClick={() => onMarcarEnviado(chave(m), m.id, "avencer", "SMS")} className="inline-flex items-center gap-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-2"><Phone size={14} /> SMS</a>
                     </div>
+                    ) : (
+                      <span className="text-xs font-semibold text-red-600">Sem telefone certo</span>
+                    )
                   )}
                 </div>
               );
