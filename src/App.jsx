@@ -8199,6 +8199,79 @@ function AvisarAVencer({ membros, dadosGinasio, avisosEnviados, onMarcarEnviado 
   );
 }
 
+// Atletas ativos que não vêm treinar há alguns dias: botões para perguntar,
+// por WhatsApp ou SMS, porque faltam. Fica registado quem já foi contactado.
+function AtletasQueFaltam({ membros, acessos, dadosGinasio, avisosEnviados, onMarcarEnviado }) {
+  const [dias, setDias] = useState(5);
+  const [verTodos, setVerTodos] = useState(false);
+  if (!onMarcarEnviado) return null;
+  const hojeISO = dataLocalISO(new Date());
+  const limiteISO = dataLocalISO(new Date(Date.now() - dias * 24 * 60 * 60 * 1000));
+  const diasDesde = (iso) => Math.max(0, Math.round((Date.parse(hojeISO) - Date.parse(iso)) / 86400000));
+  const ultimaVisita = {};
+  (acessos || []).forEach((a) => {
+    if (!a || !a.numero || !a.data) return;
+    const d = String(a.data).slice(0, 10);
+    if (!ultimaVisita[a.numero] || d > ultimaVisita[a.numero]) ultimaVisita[a.numero] = d;
+  });
+  const chave = (m) => `${m.id}-faltou-${ultimaVisita[m.numero] || "nunca"}`;
+  const mensagem = (m) =>
+    `Olá ${m.nome.split(" ")[0]}! Aqui é da ${dadosGinasio?.nome || "Catumbela Gym"}. Notámos que não tem vindo treinar e sentimos a sua falta. Está tudo bem? Aconteceu alguma coisa? Estamos à sua espera 💪`;
+  const lista = (membros || [])
+    .filter((m) => m.estado === "ativo" && m.vencimento && m.vencimento >= hojeISO && !/entradas/i.test(m.plano || "")
+      && String(m.dataInscricao || "9999").slice(0, 10) <= limiteISO
+      && (ultimaVisita[m.numero] || "0000-00-00") <= limiteISO)
+    .map((m) => ({ m, ultima: ultimaVisita[m.numero] || null }))
+    .sort((a, b) => String(a.ultima || "0000").localeCompare(String(b.ultima || "0000")));
+  const porContactar = lista.filter((x) => !(avisosEnviados || []).some((a) => a.chave === chave(x.m)));
+  const mostrar = verTodos ? lista : lista.slice(0, 20);
+  return (
+    <div className="rounded-2xl border-2 border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+        <p className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <MessageCircle size={18} className="text-tema-500" />
+          {lista.length === 0 ? `Ninguém falta há ${dias} dias ou mais ✓` : `${lista.length} atleta${lista.length === 1 ? "" : "s"} sem vir há ${dias} dias ou mais (${porContactar.length} por contactar)`}
+        </p>
+        <label className="text-xs text-slate-500 flex items-center gap-2">
+          Sem vir há
+          <select value={dias} onChange={(e) => setDias(Number(e.target.value))} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm">
+            {[3, 5, 7, 10, 14, 21, 30].map((d) => <option key={d} value={d}>{d} dias</option>)}
+          </select>
+        </label>
+      </div>
+      <p className="text-[11px] text-slate-400 mb-2">Só conta atletas ativos, com plano em dia. Não aparecem os planos de entradas nem quem se inscreveu há menos desse tempo.</p>
+      {mostrar.length > 0 && (
+        <div className="divide-y divide-slate-100 dark:divide-slate-700">
+          {mostrar.map(({ m, ultima }) => {
+            const envio = (avisosEnviados || []).find((a) => a.chave === chave(m));
+            return (
+              <div key={m.id} className="flex items-center justify-between gap-2 py-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{m.nome}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{m.numero} · {ultima ? `último treino há ${diasDesde(ultima)} dias (${ultima.split("-").reverse().join("/")})` : "ainda não treinou"}</p>
+                </div>
+                {envio ? (
+                  <span className="text-emerald-600 flex items-center gap-1 text-xs font-semibold shrink-0"><CheckCircle2 size={14} /> Contactado {envio.data}</span>
+                ) : String(m.telefone || "").replace(/\D/g, "").length === 9 ? (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a href={linkWhatsApp(m.telefone, mensagem(m))} target="_blank" rel="noreferrer" onClick={() => onMarcarEnviado(chave(m), m.id, "faltou", "WhatsApp")} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 py-2"><MessageCircle size={14} /> WhatsApp</a>
+                    <a href={linkSMS(m.telefone, mensagem(m))} onClick={() => onMarcarEnviado(chave(m), m.id, "faltou", "SMS")} className="inline-flex items-center gap-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-2"><Phone size={14} /> SMS</a>
+                  </div>
+                ) : (
+                  <span className="text-xs font-semibold text-red-600 shrink-0">Sem telefone certo</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {lista.length > 20 && (
+        <button onClick={() => setVerTodos((v) => !v)} className="mt-2 text-xs font-semibold text-tema-600">{verTodos ? "Mostrar menos" : `Ver todos (${lista.length})`}</button>
+      )}
+    </div>
+  );
+}
+
 function Subscricoes({ acessos = [], membros, planos, onAtualizarSubscricao, onCancelarRenovacao, onPausar, onRetomar, onCancelarPausa, perfil, dadosGinasio, historicoSubscricoes, onDarDias, avisosEnviados, onMarcarEnviado }) {
   const [aVerHistorico, setAVerHistorico] = useState(null); // membro selecionado
   const [diasParaId, setDiasParaId] = useState(null); // atleta a quem se está a dar dias
@@ -8332,6 +8405,7 @@ function Subscricoes({ acessos = [], membros, planos, onAtualizarSubscricao, onC
   return (
     <div className="space-y-4">
       <AvisarAVencer membros={membros} dadosGinasio={dadosGinasio} avisosEnviados={avisosEnviados} onMarcarEnviado={onMarcarEnviado} />
+      <AtletasQueFaltam membros={membros} acessos={acessos} dadosGinasio={dadosGinasio} avisosEnviados={avisosEnviados} onMarcarEnviado={onMarcarEnviado} />
       <Card title={<span className="flex items-center gap-2"><ClipboardList size={16} className="text-tema-500" /> Subscrições ativas</span>}>
         <div className="flex flex-col sm:flex-row gap-2 mb-4">
           <div className="relative flex-1">
