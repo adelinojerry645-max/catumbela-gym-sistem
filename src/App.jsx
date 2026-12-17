@@ -8202,11 +8202,12 @@ function AvisarAVencer({ membros, dadosGinasio, avisosEnviados, onMarcarEnviado 
 // Atletas ativos que não vêm treinar há alguns dias: botões para perguntar,
 // por WhatsApp ou SMS, porque faltam. Fica registado quem já foi contactado.
 function AtletasQueFaltam({ membros, acessos, dadosGinasio, avisosEnviados, onMarcarEnviado }) {
-  const [dias, setDias] = useState(5);
+  const [dias, setDias] = useState(0); // 0 = quem ainda não veio hoje
   const [verTodos, setVerTodos] = useState(false);
   if (!onMarcarEnviado) return null;
   const hojeISO = dataLocalISO(new Date());
-  const limiteISO = dataLocalISO(new Date(Date.now() - dias * 24 * 60 * 60 * 1000));
+  const hoje0 = dias === 0;
+  const limiteISO = dataLocalISO(new Date(Date.now() - Math.max(dias, 1) * 24 * 60 * 60 * 1000));
   const diasDesde = (iso) => Math.max(0, Math.round((Date.parse(hojeISO) - Date.parse(iso)) / 86400000));
   const ultimaVisita = {};
   (acessos || []).forEach((a) => {
@@ -8214,9 +8215,11 @@ function AtletasQueFaltam({ membros, acessos, dadosGinasio, avisosEnviados, onMa
     const d = String(a.data).slice(0, 10);
     if (!ultimaVisita[a.numero] || d > ultimaVisita[a.numero]) ultimaVisita[a.numero] = d;
   });
-  const chave = (m) => `${m.id}-faltou-${ultimaVisita[m.numero] || "nunca"}`;
+  const chave = (m) => `${m.id}-faltou-${ultimaVisita[m.numero] || "nunca"}${hoje0 ? `-hoje-${hojeISO}` : ""}`;
   const mensagem = (m) =>
-    `Olá ${m.nome.split(" ")[0]}! Aqui é da ${dadosGinasio?.nome || "Catumbela Gym"}. Notámos que não tem vindo treinar e sentimos a sua falta. Está tudo bem? Aconteceu alguma coisa? Estamos à sua espera 💪`;
+    hoje0
+      ? `Olá ${m.nome.split(" ")[0]}! Aqui é da ${dadosGinasio?.nome || "Catumbela Gym"}. Hoje ainda não o vimos por cá. Está tudo bem? Ainda vem treinar hoje? Estamos à sua espera 💪`
+      : `Olá ${m.nome.split(" ")[0]}! Aqui é da ${dadosGinasio?.nome || "Catumbela Gym"}. Notámos que não tem vindo treinar e sentimos a sua falta. Está tudo bem? Aconteceu alguma coisa? Estamos à sua espera 💪`;
   const lista = (membros || [])
     .filter((m) => m.estado === "ativo" && m.vencimento && m.vencimento >= hojeISO && !/entradas/i.test(m.plano || "")
       && String(m.dataInscricao || "9999").slice(0, 10) <= limiteISO
@@ -8230,12 +8233,13 @@ function AtletasQueFaltam({ membros, acessos, dadosGinasio, avisosEnviados, onMa
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
         <p className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
           <MessageCircle size={18} className="text-tema-500" />
-          {lista.length === 0 ? `Ninguém falta há ${dias} dias ou mais ✓` : `${lista.length} atleta${lista.length === 1 ? "" : "s"} sem vir há ${dias} dias ou mais (${porContactar.length} por contactar)`}
+          {lista.length === 0 ? (hoje0 ? "Todos os atletas já vieram hoje ✓" : `Ninguém falta há ${dias} dias ou mais ✓`) : `${lista.length} atleta${lista.length === 1 ? "" : "s"} ${hoje0 ? "ainda não vieram hoje" : `sem vir há ${dias} dias ou mais`} (${porContactar.length} por contactar)`}
         </p>
         <label className="text-xs text-slate-500 flex items-center gap-2">
-          Sem vir há
+          Ver quem
           <select value={dias} onChange={(e) => setDias(Number(e.target.value))} className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 text-sm">
-            {[3, 5, 7, 10, 14, 21, 30].map((d) => <option key={d} value={d}>{d} dias</option>)}
+            <option value={0}>ainda não veio hoje</option>
+            {[2, 3, 5, 7, 10, 14, 21, 30].map((d) => <option key={d} value={d}>não vem há {d} dias</option>)}
           </select>
         </label>
       </div>
