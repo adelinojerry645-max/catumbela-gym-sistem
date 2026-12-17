@@ -12,7 +12,7 @@ import {
 import { lerDatasColecoes, lerColecao, lerColecaoComData, lerDataColecao, gravarColecao, gravarColecaoSeAtual, subscreverColecao, desligarCanal, adicionarItemAtomico, atualizarItemAtomico, removerItemAtomico, substituirItemAtomico, reservarAtividadeAtomico, gerarDocumentoAtomico, lerRecuperaveisDasCopias, esperaPorTravao, horarioFechado, repouso, FECHA_AS, ABRE_AS } from "./lib/estadoApp";
 import { QRCodeSVG } from "./lib/QRCodeSVG.jsx";
 import { prepararCorrida, gerarVideo, gerarCartaz, gerarCartazDesafio, entregarFicheiro, videoSuportado } from "./videoAtleta.js";
-import { FOTOS_PLANOS, fotoDoPlano, PainelDono, ContasAPagar, ConfigPaginaPublica, EnviarPaginaPublica, contasUrgentes, maisUmMes, OpinioesAdmin, AlertasEstranhos, PontoEquilibrio, ComissoesPersonal, DesafiosMes } from "./extras.jsx";
+import { FOTOS_PLANOS, fotoDoPlano, PainelDono, ContasAPagar, ConfigPaginaPublica, EnviarPaginaPublica, contasUrgentes, maisUmMes, OpinioesAdmin, AlertasEstranhos, PontoEquilibrio, ComissoesPersonal, DesafiosMes, ParceirosConsignacao } from "./extras.jsx";
 import { contextoErro } from "./lib/registoErros";
 import { protegerSenha, senhaConfere, estaProtegida, mensagemSenhaFraca } from "./lib/senhas";
 import { AreaChart, Area, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, LineChart, Line, Legend } from "recharts";
@@ -12876,7 +12876,7 @@ const CHAVES_TODAS_COLECOES = [
   "membros", "planos", "produtos", "trainers", "dadosGinasio", "contas", "acessos",
   "pagamentosFeitos", "movimentosBancarios", "movimentosCaixa", "comprasMembros", "vendasProdutos",
   "auditLog", "pagamentosPendentes", "custos", "faturas", "advertencias", "orcamento",
-  "atividades", "mensagens", "reservasAtividades", "avaliacoesFisicas", "planosTreino", "fechosTurno", "avisos", "registosPonto", "historicoCargas", "equipamentos", "avaliacoesTrainer", "poupanca", "despesasFixas", "comissoes", "desafios", "contasPagar", "paginaPublica",
+  "atividades", "mensagens", "reservasAtividades", "avaliacoesFisicas", "planosTreino", "fechosTurno", "avisos", "registosPonto", "historicoCargas", "equipamentos", "avaliacoesTrainer", "poupanca", "despesasFixas", "comissoes", "parceiros", "pagamentosParceiros", "desafios", "contasPagar", "paginaPublica",
 ];
 
 // O modo de teste só pode ser ligado a partir daqui — de dentro do painel
@@ -16758,6 +16758,7 @@ const MENU_ADMIN = [
     itens: [
       { id: "pos", label: "Vendas (POS)", icon: ShoppingCart },
       { id: "stock", label: "Produtos / Stock", icon: Package },
+      { id: "parceiros", label: "Parceiros (consignação)", icon: Users },
     ],
   },
   {
@@ -17941,6 +17942,8 @@ export default function CatumbelaGymApp() {
   const [poupanca, setPoupanca] = usePersistente("poupanca", [], setStatusSync);
   const [despesasFixas, setDespesasFixas] = usePersistente("despesasFixas", [], setStatusSync);
   const [comissoes, setComissoes] = usePersistente("comissoes", [], setStatusSync);
+  const [parceiros, setParceiros] = usePersistente("parceiros", [], setStatusSync);
+  const [pagamentosParceiros, setPagamentosParceiros] = usePersistente("pagamentosParceiros", [], setStatusSync);
   const [desafios, setDesafios] = usePersistente("desafios", [], setStatusSync);
   const [contasPagar, setContasPagar] = usePersistente("contasPagar", [], setStatusSync);
   const [paginaPublica, setPaginaPublica] = usePersistente("paginaPublica", [], setStatusSync);
@@ -20821,6 +20824,7 @@ export default function CatumbelaGymApp() {
           {telaAtual === "painel-dono" && perfil === "administrador" && <PainelDono membros={membros} planos={planos} historicoSubscricoes={historicoSubscricoes} faturas={faturas} />}
           {telaAtual === "alertas" && perfil === "administrador" && <AlertasEstranhos auditLog={auditLog} movimentosCaixa={movimentosCaixa} pagamentosFeitos={pagamentosFeitos} />}
           {telaAtual === "equilibrio" && perfil === "administrador" && <PontoEquilibrio membros={membros} planos={planos} despesasFixas={despesasFixas} setDespesasFixas={setDespesasFixas} custos={custos} pagamentosFeitos={pagamentosFeitos} />}
+          {telaAtual === "parceiros" && perfil === "administrador" && <ParceirosConsignacao produtos={produtos} faturas={faturas} parceiros={parceiros} setParceiros={setParceiros} pagamentos={pagamentosParceiros} setPagamentos={setPagamentosParceiros} quemRegista={contaAtual?.nome || ""} />}
           {telaAtual === "comissoes" && perfil === "administrador" && <ComissoesPersonal trainers={trainers} membros={membros} faturas={faturas} comissoes={comissoes} setComissoes={setComissoes} />}
           {telaAtual === "desafios" && perfil === "administrador" && <DesafiosComNatal desafios={desafios} setDesafios={setDesafios} membros={membros} acessos={acessos} faturas={faturas} dadosGinasio={dadosGinasio} onDefinirSexo={(id, sexo) => setMembros((atual) => atual.map((m) => (m.id === id ? { ...m, sexo } : m)))} />}
           {telaAtual === "poupanca" && perfil === "administrador" && (

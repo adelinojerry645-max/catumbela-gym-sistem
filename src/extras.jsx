@@ -1398,3 +1398,183 @@ export function PainelDono({ membros, planos, historicoSubscricoes, faturas }) {
     </div>
   );
 }
+
+// =====================================================================
+// PARCEIROS (consignação) — um parceiro deixa produtos para vender e o
+// ginásio fica com uma percentagem de cada venda. As vendas vêm dos recibos
+// (pelo nome do produto), por isso continuam a contar mesmo que o produto
+// seja apagado e criado de novo.
+// =====================================================================
+const normNome = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+
+export function ParceirosConsignacao({ produtos, faturas, parceiros, setParceiros, pagamentos, setPagamentos, quemRegista }) {
+  const [nomeNovo, setNomeNovo] = useState("");
+  const [linhaForm, setLinhaForm] = useState({}); // por parceiro: { produto, pct }
+  const [pagForm, setPagForm] = useState({}); // por parceiro: { valor, metodo, nota }
+  const lista = Array.isArray(parceiros) ? parceiros : [];
+  const pags = Array.isArray(pagamentos) ? pagamentos : [];
+
+  // vendido por nome de produto (todos os recibos que não estão anulados)
+  const vendidoPorNome = useMemo(() => {
+    const mapa = {};
+    (faturas || []).forEach((f) => {
+      if (!f || (f.estado && /anulad|elimin/i.test(f.estado))) return;
+      (Array.isArray(f.itens) ? f.itens : []).forEach((i) => {
+        const k = normNome(i.descricao);
+        if (!k) return;
+        const o = (mapa[k] = mapa[k] || { qtd: 0, total: 0 });
+        o.qtd += Number(i.qtd) || 0;
+        o.total += Number(i.total) || 0;
+      });
+    });
+    return mapa;
+  }, [faturas]);
+
+  const stockDe = (nome) => {
+    const k = normNome(nome);
+    const ps = (produtos || []).filter((p) => normNome(p.nome) === k);
+    return ps.length ? ps.reduce((s, p) => s + (Number(p.stock) || 0), 0) : null;
+  };
+
+  const guardar = (fn) => setParceiros((atual) => fn(Array.isArray(atual) ? atual : []));
+  const adicionarParceiro = (e) => {
+    e.preventDefault();
+    const nome = nomeNovo.trim();
+    if (!nome) return;
+    guardar((a) => [...a, { id: `par-${Date.now()}`, nome, telefone: "", produtos: [] }]);
+    setNomeNovo("");
+  };
+  const mudarParceiro = (id, dados) => guardar((a) => a.map((p) => (p.id === id ? { ...p, ...dados } : p)));
+  const adicionarLinha = (p) => {
+    const f = linhaForm[p.id] || {};
+    const nome = (f.produto || "").trim();
+    if (!nome || (p.produtos || []).some((l) => normNome(l.nome) === normNome(nome))) return;
+    const pct = f.pct === "" || f.pct == null ? null : Math.max(0, Math.min(100, Number(f.pct) || 0));
+    mudarParceiro(p.id, { produtos: [...(p.produtos || []), { nome, pct }] });
+    setLinhaForm((x) => ({ ...x, [p.id]: { produto: "", pct: "" } }));
+  };
+  const mudarLinha = (p, nome, dados) =>
+    mudarParceiro(p.id, { produtos: (p.produtos || []).map((l) => (normNome(l.nome) === normNome(nome) ? { ...l, ...dados } : l)) });
+  const tirarLinha = (p, nome) => mudarParceiro(p.id, { produtos: (p.produtos || []).filter((l) => normNome(l.nome) !== normNome(nome)) });
+  const registarPagamento = (p) => {
+    const f = pagForm[p.id] || {};
+    const valor = Number(f.valor) || 0;
+    if (valor <= 0) return;
+    setPagamentos((a) => [
+      ...(Array.isArray(a) ? a : []),
+      { id: `pp-${Date.now()}`, parceiroId: p.id, data: new Date().toLocaleDateString("pt-PT"), valor, metodo: f.metodo || "dinheiro", nota: (f.nota || "").trim(), registadoPor: quemRegista || "" },
+    ]);
+    setPagForm((x) => ({ ...x, [p.id]: { valor: "", metodo: f.metodo || "dinheiro", nota: "" } }));
+  };
+
+  return (
+    <div className="space-y-5">
+      <Cartao title="Parceiros (produtos em consignação)">
+        <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">
+          Um parceiro deixa produtos para vender. Em cada produto escolhe-se a <b>percentagem que fica para o ginásio</b>. O sistema soma as vendas dos recibos,
+          calcula a parte de cada um e desconta o que já foi pago ao parceiro.
+        </p>
+        <form onSubmit={adicionarParceiro} className="flex gap-2 flex-wrap">
+          <input value={nomeNovo} onChange={(e) => setNomeNovo(e.target.value)} placeholder="Nome do parceiro" className={inputCls + " flex-1 min-w-[12rem]"} />
+          <button type="submit" className={btnCls}>Adicionar parceiro</button>
+        </form>
+      </Cartao>
+
+      {lista.length === 0 && <p className="text-sm text-slate-400">Ainda não há parceiros registados.</p>}
+
+      {lista.map((p) => {
+        const linhas = (p.produtos || []).map((l) => {
+          const v = vendidoPorNome[normNome(l.nome)] || { qtd: 0, total: 0 };
+          const definida = l.pct !== null && l.pct !== undefined && l.pct !== "";
+          const ginasio = definida ? Math.round((v.total * Number(l.pct)) / 100) : 0;
+          return { ...l, definida, qtd: v.qtd, total: v.total, ginasio, parceiro: definida ? v.total - ginasio : 0, stock: stockDe(l.nome) };
+        });
+        const totalVendido = linhas.filter((l) => l.definida).reduce((s, l) => s + l.total, 0);
+        const parteGinasio = linhas.reduce((s, l) => s + l.ginasio, 0);
+        const parteParceiro = linhas.reduce((s, l) => s + l.parceiro, 0);
+        const meusPags = pags.filter((x) => x.parceiroId === p.id);
+        const pago = meusPags.reduce((s, x) => s + (Number(x.valor) || 0), 0);
+        const saldo = parteParceiro - pago;
+        const lf = linhaForm[p.id] || { produto: "", pct: "" };
+        const pf = pagForm[p.id] || { valor: "", metodo: "dinheiro", nota: "" };
+        return (
+          <Cartao
+            key={p.id}
+            title={p.nome}
+            action={
+              <button
+                onClick={() => { if (window.confirm(`Apagar o parceiro ${p.nome}? Os pagamentos registados também saem da lista.`)) { guardar((a) => a.filter((x) => x.id !== p.id)); setPagamentos((a) => (Array.isArray(a) ? a : []).filter((x) => x.parceiroId !== p.id)); } }}
+                className="text-xs font-semibold text-red-500 hover:text-red-600"
+              >Apagar</button>
+            }
+          >
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><p className="text-xs text-slate-400">Total vendido</p><p className="font-bold">{kz(totalVendido)}</p></div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><p className="text-xs text-slate-400">Parte do ginásio</p><p className="font-bold text-tema-600">{kz(parteGinasio)}</p></div>
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-900/40 p-3"><p className="text-xs text-slate-400">Parte do parceiro</p><p className="font-bold">{kz(parteParceiro)}</p></div>
+              <div className="rounded-xl bg-amber-50 dark:bg-amber-900/20 p-3"><p className="text-xs text-slate-500">Falta pagar ao parceiro</p><p className="font-extrabold">{kz(saldo)}</p><p className="text-[11px] text-slate-400">já pago: {kz(pago)}</p></div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-slate-400">
+                    <th className="py-2 pr-2">Produto</th><th className="pr-2">Vendidos</th><th className="pr-2">Total</th><th className="pr-2">% ginásio</th><th className="pr-2">Ginásio</th><th className="pr-2">Parceiro</th><th className="pr-2">Stock</th><th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {linhas.map((l) => (
+                    <tr key={l.nome} className="border-t border-slate-100 dark:border-slate-700">
+                      <td className="py-2 pr-2 font-semibold">{l.nome}</td>
+                      <td className="pr-2">{l.qtd}</td>
+                      <td className="pr-2">{kz(l.total)}</td>
+                      <td className="pr-2">
+                        <input type="number" min="0" max="100" value={l.pct ?? ""} placeholder="?" onChange={(e) => mudarLinha(p, l.nome, { pct: e.target.value === "" ? null : Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} className={inputCls + " w-16"} />
+                      </td>
+                      <td className="pr-2">{l.definida ? kz(l.ginasio) : <span className="text-xs text-amber-600">por acertar</span>}</td>
+                      <td className="pr-2">{l.definida ? kz(l.parceiro) : "—"}</td>
+                      <td className="pr-2">{l.stock === null ? <span className="text-xs text-slate-400">sem produto</span> : l.stock}</td>
+                      <td><button onClick={() => tirarLinha(p, l.nome)} className="text-xs text-red-500">tirar</button></td>
+                    </tr>
+                  ))}
+                  {linhas.length === 0 && <tr><td colSpan={8} className="py-3 text-slate-400">Ainda sem produtos. Adiciona abaixo.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-3 flex gap-2 flex-wrap items-center">
+              <input list={`prods-${p.id}`} value={lf.produto} onChange={(e) => setLinhaForm((x) => ({ ...x, [p.id]: { ...lf, produto: e.target.value } }))} placeholder="Produto do parceiro" className={inputCls + " flex-1 min-w-[10rem]"} />
+              <datalist id={`prods-${p.id}`}>{(produtos || []).map((x) => <option key={x.id} value={x.nome} />)}</datalist>
+              <input type="number" min="0" max="100" value={lf.pct} onChange={(e) => setLinhaForm((x) => ({ ...x, [p.id]: { ...lf, pct: e.target.value } }))} placeholder="% ginásio" className={inputCls + " w-28"} />
+              <button onClick={() => adicionarLinha(p)} className={btnSuave}>Adicionar produto</button>
+            </div>
+
+            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-700">
+              <p className="text-sm font-bold mb-2">Pagamentos ao parceiro</p>
+              <div className="flex gap-2 flex-wrap items-center">
+                <input type="number" min="0" value={pf.valor} onChange={(e) => setPagForm((x) => ({ ...x, [p.id]: { ...pf, valor: e.target.value } }))} placeholder="Valor (Kz)" className={inputCls + " w-32"} />
+                <select value={pf.metodo} onChange={(e) => setPagForm((x) => ({ ...x, [p.id]: { ...pf, metodo: e.target.value } }))} className={inputCls + " w-36"}>
+                  <option value="dinheiro">Dinheiro</option>
+                  <option value="transferencia">Transferência</option>
+                </select>
+                <input value={pf.nota} onChange={(e) => setPagForm((x) => ({ ...x, [p.id]: { ...pf, nota: e.target.value } }))} placeholder="Nota (opcional)" className={inputCls + " flex-1 min-w-[10rem]"} />
+                <button onClick={() => registarPagamento(p)} className={btnCls}>Registar pagamento</button>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-1">Este registo só serve para a conta do parceiro. Não mexe no caixa nem no banco.</p>
+              {meusPags.length > 0 && (
+                <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-700 text-sm">
+                  {[...meusPags].reverse().map((x) => (
+                    <li key={x.id} className="py-2 flex items-center justify-between gap-2">
+                      <span>{x.data} · <b>{kz(x.valor)}</b> · {x.metodo}{x.nota ? ` · ${x.nota}` : ""}{x.registadoPor ? <span className="text-xs text-slate-400"> · {x.registadoPor}</span> : null}</span>
+                      <button onClick={() => { if (window.confirm("Apagar este pagamento?")) setPagamentos((a) => (Array.isArray(a) ? a : []).filter((y) => y.id !== x.id)); }} className="text-xs text-red-500">apagar</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Cartao>
+        );
+      })}
+    </div>
+  );
+}
