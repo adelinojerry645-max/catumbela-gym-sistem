@@ -15422,7 +15422,8 @@ const exportarMembros = () => {
 // ---------------------------------------------------------------------
 // TURNO DE CAIXA (conta da recepcionista)
 // ---------------------------------------------------------------------
-function TurnoCaixa({ pagamentosFeitos, nomeAtual, onFecharTurno }) {
+function TurnoCaixa({ pagamentosFeitos, nomeAtual, onFecharTurno, fechosTurno }) {
+  const [saidas, setSaidas] = useState([]); // dinheiro tirado da gaveta neste turno: [{valor, motivo}]
   const [aberto, setAberto] = useState(false);
   const [fechado, setFechado] = useState(false);
   const [aContar, setAContar] = useState(false);
@@ -15466,10 +15467,16 @@ function TurnoCaixa({ pagamentosFeitos, nomeAtual, onFecharTurno }) {
     if (valorContado === "") return;
     const contado = lerValorKz(valorContado, totais.dinheiro);
     if (!(contado >= 0)) { alert("Valor contado inválido."); return; }
-    if (totais.dinheiro >= 1000 && contado < totais.dinheiro * 0.2 &&
-        !window.confirm(`Escreveste ${kz(contado)}, mas o sistema espera ${kz(totais.dinheiro)}. Tens a certeza? (Para 17.500 Kz escreve 17500 ou 17.500)`)) return;
-    const diferenca = contado - totais.dinheiro;
-    onFecharTurno({ nomeFuncionario: nomeAtual || "Sem identificação", totalSistema: totais.dinheiro, totalContado: contado, diferenca, observacoes });
+    const saidasValidas = saidas.map((x) => ({ valor: Number(String(x.valor).replace(/\D/g, "")) || 0, motivo: (x.motivo || "").trim() })).filter((x) => x.valor > 0);
+    if (saidasValidas.some((x) => !x.motivo)) { alert("Escreve o motivo de cada saída (ex.: pequeno-almoço, transporte)."); return; }
+    const totalSaidas = saidasValidas.reduce((a, x) => a + x.valor, 0);
+    const esperado = totais.dinheiro - totalSaidas;
+    if (esperado >= 1000 && contado < esperado * 0.2 &&
+        !window.confirm(`Escreveste ${kz(contado)}, mas o sistema espera ${kz(esperado)}. Tens a certeza? (Para 17.500 Kz escreve 17500 ou 17.500)`)) return;
+    const jaFechouHoje = (fechosTurno || []).some((f) => f.data === hojeStr && f.nomeFuncionario === (nomeAtual || "Sem identificação"));
+    if (jaFechouHoje && !window.confirm("Já fechaste o turno hoje. Se fechares outra vez, o valor do primeiro fecho entra de novo na conta. Queres mesmo fechar outra vez?")) return;
+    const diferenca = contado - esperado;
+    onFecharTurno({ nomeFuncionario: nomeAtual || "Sem identificação", totalSistema: totais.dinheiro, totalContado: contado, diferenca, observacoes, saidas: saidasValidas, totalSaidas });
     // Congela os totais vistos NESTE momento (contagem física feita, turno
     // fechado). Sem isto, os quadros abaixo continuavam a recalcular-se a
     // partir de "pagamentosFeitos" em tempo real — se alguém eliminasse
@@ -15553,9 +15560,32 @@ function TurnoCaixa({ pagamentosFeitos, nomeAtual, onFecharTurno }) {
         <div className="bg-slate-50 dark:bg-slate-900 rounded-xl p-4 space-y-3">
           <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">Contagem física do dinheiro</p>
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            O sistema regista {kz(totais.dinheiro)} em dinheiro. Conta o dinheiro físico na gaveta e escreve o valor
-            real abaixo — se não bater certo, fica registado para o administrador ver.
+            O sistema regista {kz(totais.dinheiro)} em dinheiro. Se tiraste dinheiro da gaveta hoje (pequeno-almoço,
+            transporte, etc.), junta cada saída aqui em baixo. Depois conta o dinheiro que ficou e escreve o valor real.
           </p>
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Dinheiro que saiu da gaveta hoje</p>
+            {saidas.map((x, i) => (
+              <div key={i} className="flex gap-2">
+                <input type="text" inputMode="numeric" placeholder="Kz" value={x.valor} onChange={(e) => setSaidas((a) => a.map((y, j) => j === i ? { ...y, valor: e.target.value } : y))}
+                  className="w-24 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 dark:bg-slate-800 dark:text-white text-sm" />
+                <input type="text" placeholder="Motivo (ex.: pequeno-almoço)" value={x.motivo} onChange={(e) => setSaidas((a) => a.map((y, j) => j === i ? { ...y, motivo: e.target.value } : y))}
+                  className="flex-1 min-w-0 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 dark:bg-slate-800 dark:text-white text-sm" />
+                <button type="button" onClick={() => setSaidas((a) => a.filter((_, j) => j !== i))} className="px-2 text-slate-400 hover:text-red-500 text-sm" aria-label="Tirar">✕</button>
+              </div>
+            ))}
+            <div className="flex flex-wrap gap-2">
+              {[["500", "Pequeno-almoço"], ["", "Transporte"], ["", "Outro"]].map(([v, m]) => (
+                <button key={m} type="button" onClick={() => setSaidas((a) => [...a, { valor: v, motivo: m === "Outro" ? "" : m }])}
+                  className="text-xs font-semibold px-3 py-1.5 rounded-lg ring-1 ring-slate-200 dark:ring-slate-600 text-slate-600 dark:text-slate-300">+ {m}</button>
+              ))}
+            </div>
+            {saidas.length > 0 && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Saídas: <strong>{kz(saidas.reduce((a, x) => a + (Number(String(x.valor).replace(/\D/g, "")) || 0), 0))}</strong> · Deve ficar na gaveta: <strong>{kz(totais.dinheiro - saidas.reduce((a, x) => a + (Number(String(x.valor).replace(/\D/g, "")) || 0), 0))}</strong>
+              </p>
+            )}
+          </div>
           <div>
             <label className="text-xs font-medium text-slate-500 dark:text-slate-400">Quanto contaste (Kz)?</label>
             <input type="text" inputMode="decimal" placeholder="ex.: 17500" value={valorContado} onChange={(e) => setValorContado(e.target.value)} autoFocus
@@ -20093,6 +20123,25 @@ export default function CatumbelaGymApp() {
       { ...dados, id: gerarIdUnico(), data: dataLocalISO(new Date()), hora: new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }) },
       ...atual,
     ]);
+    // Dinheiro que saiu da gaveta durante o turno (pequeno-almoço, transporte…):
+    // fica registado como saída de caixa, com motivo e nome de quem tirou.
+    if (Array.isArray(dados.saidas) && dados.saidas.length) {
+      const agora = new Date();
+      const dataHora = agora.toLocaleDateString("pt-PT") + " " + agora.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
+      setMovimentosCaixa((atual) => [
+        ...dados.saidas.map((x, i) => ({
+          id: Date.now() + i + 1,
+          direcao: "saida",
+          subtipo: "Saída do turno",
+          valor: x.valor,
+          descricao: `${x.motivo} — ${dados.nomeFuncionario}`,
+          data: dataHora,
+          registadoPor: dados.nomeFuncionario,
+          origem: "saida-turno",
+        })),
+        ...atual,
+      ]);
+    }
     // Se a contagem física não bateu certo com o sistema, ajusta logo o saldo
     // real do Caixa — senão a diferença ficava só num aviso, sem nunca entrar
     // no saldo nem nos relatórios de lucro.
@@ -20116,7 +20165,7 @@ export default function CatumbelaGymApp() {
     }
     registarAuditoria(
       "Fechou turno com contagem física",
-      `${dados.nomeFuncionario} — sistema: ${kz(dados.totalSistema)}, contado: ${kz(dados.totalContado)}${dados.diferenca !== 0 ? ` · Diferença ajustada no Caixa: ${kz(dados.diferenca)}` : ""}`
+      `${dados.nomeFuncionario} — sistema: ${kz(dados.totalSistema)}${dados.totalSaidas ? `, saídas: ${kz(dados.totalSaidas)}` : ""}, contado: ${kz(dados.totalContado)}${dados.diferenca !== 0 ? ` · Diferença ajustada no Caixa: ${kz(dados.diferenca)}` : ""}`
     );
   };
 
@@ -21006,7 +21055,7 @@ export default function CatumbelaGymApp() {
           {telaAtual === "caixa" && perfil === "recepcionista" && (
             <div className="space-y-4">
               <ProdutosAtendidosOntem faturas={faturas} nomeAtual={contaAtual?.nome} />
-              <TurnoCaixa pagamentosFeitos={pagamentosFeitos} nomeAtual={contaAtual?.nome} onFecharTurno={registarFechoTurno} />
+              <TurnoCaixa pagamentosFeitos={pagamentosFeitos} nomeAtual={contaAtual?.nome} onFecharTurno={registarFechoTurno} fechosTurno={fechosTurno} />
             </div>
           )}
           {telaAtual === "ponto" && (
