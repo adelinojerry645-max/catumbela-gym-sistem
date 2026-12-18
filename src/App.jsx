@@ -12687,6 +12687,7 @@ function descarregarCopiaSeguranca() {
 }
 
 const FREQUENCIAS_BACKUP = {
+  diario: { rotulo: "Todos os dias (automático)", dias: 1 },
   automatico: { rotulo: "Automático (a cada 7 dias)", dias: 7 },
   "15dias": { rotulo: "A cada 15 dias", dias: 15 },
   mensal: { rotulo: "Mensal (a cada 30 dias)", dias: 30 },
@@ -12695,7 +12696,7 @@ const FREQUENCIAS_BACKUP = {
 function CopiaSeguranca({ dadosGinasio, onSalvarFrequencia }) {
   const [mensagem, setMensagem] = useState(null); // { tipo: "sucesso"|"erro", texto }
   const inputRef = useRef(null);
-  const frequencia = dadosGinasio.frequenciaBackup || "15dias";
+  const frequencia = (dadosGinasio.frequenciaBackup === "15dias" ? "diario" : dadosGinasio.frequenciaBackup) || "diario";
 
   const descarregar = () => descarregarCopiaSeguranca();
 
@@ -17861,14 +17862,18 @@ export default function CatumbelaGymApp() {
     if (perfil !== "administrador") return;
     try {
       const ultimo = window.localStorage.getItem(CHAVE_ULTIMO_BACKUP);
-      const frequencia = dadosGinasio.frequenciaBackup || "15dias";
-      const diasLimite = FREQUENCIAS_BACKUP[frequencia]?.dias ?? 15;
+      const frequencia = (dadosGinasio.frequenciaBackup === "15dias" ? "diario" : dadosGinasio.frequenciaBackup) || "diario";
+      const diasLimite = FREQUENCIAS_BACKUP[frequencia]?.dias ?? 1;
       const diasPassados = ultimo ? (Date.now() - new Date(ultimo).getTime()) / (1000 * 60 * 60 * 24) : Infinity;
       const emAtraso = diasPassados > diasLimite;
       setAvisoBackup(emAtraso);
-      if (emAtraso && frequencia === "automatico" && !backupAutoDisparado.current) {
+      if (emAtraso && (frequencia === "automatico" || frequencia === "diario") && !backupAutoDisparado.current) {
         backupAutoDisparado.current = true;
-        descarregarCopiaSeguranca();
+        // só descarrega se houver membros carregados (evita guardar uma cópia vazia)
+        try {
+          const est = JSON.parse(exportarEstado());
+          if (Array.isArray(est.membros) && est.membros.length > 0) descarregarCopiaSeguranca();
+        } catch { /* ignora */ }
       }
     } catch {
       // sem acesso ao localStorage — não bloqueia o resto da app
