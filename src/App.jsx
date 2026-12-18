@@ -5206,10 +5206,11 @@ function QuemEstaDentro({ membros, acessos, dadosGinasio, onRegistarSaida }) {
     nAnt.current = passaram.length;
   }, [passaram.length]);
 
-  const sair = (r) => onRegistarSaida(r.membro || { id: null, numero: r.a.numero, nome: r.a.membro, _semFicha: true });
+  const sair = (r, opcoes) => onRegistarSaida(r.membro || { id: null, numero: r.a.numero, nome: r.a.membro, _semFicha: true }, opcoes);
   const tirarTodos = () => {
     if (!window.confirm(`Registar a saída de ${passaram.length} atleta(s) que já passaram ${limiteMin} min?`)) return;
-    passaram.forEach(sair);
+    // Saída em grupo: quem esqueceu de dar saída é a recepção, não o atleta — por isso não cobra taxa de sessão longa.
+    passaram.forEach((r) => sair(r, { semTaxa: true }));
   };
   const fmt = (mm) => (mm >= 60 ? `${Math.floor(mm / 60)}h${String(mm % 60).padStart(2, "0")}` : `${mm} min`);
   const textoZap = (nome) => `Olá ${nome}, o teu tempo de treino de ${fmt(limiteMin)} no ${dadosGinasio?.nome || "Catumbela Gym"} já terminou. Pedimos que libertes o espaço para outros atletas. Obrigado pela compreensão! 💪`;
@@ -12685,6 +12686,9 @@ function descarregarCopiaSeguranca() {
   URL.revokeObjectURL(url);
   window.localStorage.setItem(CHAVE_ULTIMO_BACKUP, new Date().toISOString());
 }
+
+// Entradas cuja saída está a ser registada agora (partilhado, fora do React).
+const SAIDAS_EM_CURSO = { current: new Set() };
 
 const FREQUENCIAS_BACKUP = {
   diario: { rotulo: "Todos os dias (automático)", dias: 1 },
@@ -20442,7 +20446,12 @@ export default function CatumbelaGymApp() {
     return novoAcesso;
   };
 
-  const registarSaida = async (membro) => {
+  // Entradas cuja saída está a ser registada neste momento (síncrono): evita que
+  // dois cliques seguidos (ou o botão de saída em grupo clicado duas vezes) gerem
+  // duas taxas para a mesma entrada, porque a lista de acessos só atualiza depois.
+  const saidasEmCurso = SAIDAS_EM_CURSO;
+
+  const registarSaida = async (membro, opcoesSaida) => {
     const agora = new Date();
     const hojeStr = dataLocalISO(agora);
     const horaSaida = agora.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
@@ -20456,6 +20465,9 @@ export default function CatumbelaGymApp() {
     const abertas = acessos.filter((a) => a.numero === membro.numero && !a.saida).sort((a, b) => (a.data + a.entrada < b.data + b.entrada ? 1 : -1));
     const aberta = abertas[0];
     if (!aberta) return;
+    if (saidasEmCurso.current.has(aberta.id)) return;
+    saidasEmCurso.current.add(aberta.id);
+    setTimeout(() => saidasEmCurso.current.delete(aberta.id), 15000);
 
     // Regra da empresa: sessão mais longa do que o limite configurado paga
     // uma taxa extra automaticamente — sem depender de alguém se lembrar
@@ -20467,7 +20479,10 @@ export default function CatumbelaGymApp() {
     // cobrar uma taxa a partir desse número errado seria pior do que não
     // cobrar nada.
     const limiteHoras = Number(dadosGinasio.limiteHorasSessao) || 2;
-    const valorTaxa = membro._semFicha ? 0 : (Number(dadosGinasio.taxaSessaoLonga) || 0);
+    // Só uma taxa por pessoa e por dia; e nenhuma quando a saída é em grupo (opcoesSaida.semTaxa).
+    const jaTemTaxaHoje = (faturas || []).some((f) => f?.membro?.numero === membro.numero
+      && (f.itens || []).some((i) => i?.referencia === "TAXA-SESSAO-LONGA" && String(i.descricao || "").endsWith(hojeStr)));
+    const valorTaxa = (membro._semFicha || (opcoesSaida && opcoesSaida.semTaxa) || jaTemTaxaHoje) ? 0 : (Number(dadosGinasio.taxaSessaoLonga) || 0);
     const horasSessao = aberta.data === hojeStr ? calcularHorasEntreHorarios(aberta.entrada, horaSaida) : 0;
     let numeroFaturaTaxa = null;
 
