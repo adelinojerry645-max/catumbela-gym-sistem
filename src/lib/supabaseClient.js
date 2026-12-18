@@ -1,12 +1,12 @@
 import { createClient } from "@supabase/supabase-js";
 
-// Projecto Supabase (migrado em 10/11/2026 para uma organização nova, por causa
+// ATUAL: projeto nexus-fitness (migrado a 18/12/2026 para uma conta nova, porque o plano grátis anterior ficou bloqueado). Antes: migrado em 10/11/2026 para uma organização nova, por causa
 // do limite de largura de banda do plano grátis). A chave "anon" é pública por
 // desenho; fica aqui para não depender das variáveis do Vercel (que ainda
 // apontam para o projecto antigo). O projecto antigo é yhbqopxqudjinsvcjhpx.
-const supabaseUrl = "https://qhkwfqzacucgurtgxsne.supabase.co";
+const supabaseUrl = "https://azvkeripmupsdpmkufnt.supabase.co";
 const supabaseAnonKey =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFoa3dmcXphY3VjZ3VydGd4c25lIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQyNjc4NDAsImV4cCI6MjEwOTg0Mzg0MH0.WUmVHlhOsgSIGu8RaSreiajvGq2IZjox_sXPg6o1kZk";
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImF6dmtlcmlwbXVwc2RwbWt1Zm50Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2MDM2NDEsImV4cCI6MjExMzE3OTY0MX0.W5FAm-ijzmzz5PwoCAzN0gQhgW7Rdqbv4OXmkL_Oke4";
 
 let supabaseClient;
 
